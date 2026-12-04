@@ -5,6 +5,11 @@ dados/
 *.sqlite3
 erros.log
 
+# Configuração e certificados DESTA instalação (cada hospital/computador tem os seus)
+configuracao.json
+certificados/
+nuvem.json
+
 # Arquivos gerados
 __pycache__/
 *.pyc

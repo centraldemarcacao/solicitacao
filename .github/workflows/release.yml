@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSAO_BASE: "2.13"      # maior.menor; o terceiro número é o da execução (sobe sozinho)
+  VERSAO_BASE: "3.0"      # maior.menor; o terceiro número é o da execução (sobe sozinho)
 
 jobs:
   testes:
@@ -79,6 +79,7 @@ jobs:
             "--noconfirm", "--clean", "--onefile", "--windowed",
             "--name", "Anotacoes",
             "--collect-all", "customtkinter",
+            "--collect-data", "certifi",
             "--hidden-import", "cryptography.hazmat.primitives.ciphers.aead",
             "--hidden-import", "PIL._tkinter_finder"
           )
@@ -120,6 +121,9 @@ jobs:
             $h2 = (Get-FileHash "dist\Anotacoes-Instalador.exe" -Algorithm SHA256).Hash
             "$h2  Anotacoes-Instalador.exe" | Out-File -Encoding ascii -Append "dist\SHA256-instalador.txt"
           }
+          # Para atualização por PASTA DE REDE (sem internet): a TI copia estes 3 arquivos
+          # (Anotacoes.exe, SHA256.txt e versao.json) para a pasta compartilhada.
+          "{`"versao`": `"$env:VERSAO`"}" | Out-File -Encoding ascii "dist\versao.json"
           Write-Host "SHA-256: $hash"
 
       - name: Guardar o executável (download na aba Actions)
@@ -131,6 +135,7 @@ jobs:
             dist/AnotacoesHospitalares.exe
             dist/Anotacoes-Instalador.exe
             dist/SHA256.txt
+            dist/versao.json
             dist/SHA256-instalador.txt
           if-no-files-found: error
           retention-days: 30
@@ -150,5 +155,6 @@ jobs:
             dist/AnotacoesHospitalares.exe
             dist/Anotacoes-Instalador.exe
             dist/SHA256.txt
+            dist/versao.json
             dist/SHA256-instalador.txt
           generate_release_notes: true
