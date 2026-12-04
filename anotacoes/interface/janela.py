@@ -56,7 +56,7 @@ from anotacoes.interface.widgets import (
     fonte,
     tornar_modal,
 )
-from anotacoes.nucleo import inicializacao, registro_log
+from anotacoes.nucleo import configuracao, inicializacao, registro_log
 from anotacoes.nucleo.database import (
     DIAS_LIXEIRA,
     MAX_DESCRICAO,
@@ -151,7 +151,10 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             # Preferências (tema, janela, ordenação, filtros, privacidade): ao lado do banco.
             self.prefs = Preferencias(os.path.join(os.path.dirname(caminho_db),
                                                    "preferencias.json"))
-            self.db = Database(caminho_db, modo_descricao=self.prefs.lgpd_modo_descricao)
+            travada = configuracao.anonimizacao_travada()
+            self.db = Database(
+                caminho_db, modo_descricao=self.prefs.lgpd_modo_descricao,
+                anonimizar=self.prefs.lgpd_anonimizar if travada is None else travada)
         except Exception as exc:
             log.error("Não foi possível abrir o banco de dados", exc_info=True)
             messagebox.showerror(
@@ -1424,13 +1427,14 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
                 "aviso")
             return
         alvos = list(anteriores)
-        if atendida:
+        anonimiza = atendida and self.db.anonimizar
+        if anonimiza:
             if not self._confirmar_anonimizacao(len(alvos)):
                 return
         elif self._algum_anonimizado(alvos) and not self._confirmar_reabertura(len(alvos)):
             return
 
-        if atendida:
+        if anonimiza:
             # Anonimizar não tem volta: nada de Ctrl + Z que "restaure" o paciente, e o que
             # a pilha de desfazer guarda na memória sobre esses registros é esquecido.
             self.esquecer_desfazer(alvos)
@@ -1446,9 +1450,11 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             self.atualizar_tudo()
             return
         self.atualizar_tudo()
-        if atendida:
+        if anonimiza:
             texto = (f"{plural(len(alvos), 'registro atendido', 'registros atendidos')} e "
                      f"anonimizado{'s' if len(alvos) > 1 else ''} (LGPD).")
+        elif atendida:
+            texto = f"{plural(len(alvos), 'registro atendido', 'registros atendidos')}."
         elif len(alvos) == 1:
             texto = "Registro marcado como pendente."
         else:

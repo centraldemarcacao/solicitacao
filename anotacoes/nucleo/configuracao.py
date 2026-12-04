@@ -15,6 +15,9 @@ Chaves (todas opcionais):
                          (.pem/.crt/.cer). Lida a cada conexão: trocar o arquivo ali basta.
   repositorio_github     "usuario/repositorio" (troca o repositório padrão de atualização).
   atualizacao_automatica false desliga a consulta automática ao abrir (padrão: true).
+  anonimizacao           true/false: TRAVA a anonimização (LGPD) ligada ou desligada para todos os
+                         usuários deste computador; a tela de Configurações não consegue mudar.
+                         Ausente = cada usuário decide (padrão: ligada).
   atualizacao_github     false desliga o uso do GitHub (usa só a pasta de rede).
 """
 
@@ -63,6 +66,12 @@ def texto(chave: str, padrao: str = "") -> str:
 def booleano(chave: str, padrao: bool = True) -> bool:
     valor = carregar().get(chave)
     return valor if isinstance(valor, bool) else padrao
+
+
+def anonimizacao_travada():
+    """True/False se a TI fixou a anonimização no configuracao.json; None se não fixou."""
+    valor = carregar().get("anonimizacao")
+    return valor if isinstance(valor, bool) else None
 
 
 def origens_de_atualizacao() -> dict:

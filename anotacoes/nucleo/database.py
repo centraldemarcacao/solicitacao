@@ -104,6 +104,10 @@ DROP TABLE IF EXISTS meta;
 # gatilhos só agem quando algo escapa dele.
 _TEXTO_APAGADO_SQL = lgpd.TEXTO_DESCRICAO_APAGADA.replace("'", "''")
 _NOME_ANONIMO_SQL = lgpd.TEXTO_NOME.replace("'", "''")
+REMOVER_LGPD_SQL = """
+DROP TRIGGER IF EXISTS trg_lgpd_atendida;
+DROP TRIGGER IF EXISTS trg_lgpd_atendida_nova;
+"""
 LGPD_SQL = f"""
 CREATE TRIGGER IF NOT EXISTS trg_lgpd_atendida
 AFTER UPDATE OF status ON solicitacoes
@@ -275,8 +279,13 @@ class Database:
     """Encapsula todas as operações com o banco SQLite."""
 
     def __init__(self, caminho: Optional[str] = None,
-                 modo_descricao: str = lgpd.MODO_LIMPAR) -> None:
+                 modo_descricao: str = lgpd.MODO_LIMPAR,
+                 anonimizar: bool = True) -> None:
         self.caminho = caminho or caminho_banco()
+        # Chave geral da anonimização (LGPD). Ligada (padrão): tudo o que está descrito neste
+        # módulo. Desligada: marcar como "Atendida" só muda o status, sem apagar nada, e o
+        # banco não tem os gatilhos de anonimização. Use `definir_anonimizacao` para trocar.
+        self.anonimizar = bool(anonimizar)
         # Como a descrição de um registro atendido é anonimizada ("limpar" = tira só o que
         # identifica; "apagar" = troca o texto todo). Veja nucleo/lgpd.py.
         self.modo_descricao = lgpd.modo_valido(modo_descricao)
@@ -378,11 +387,15 @@ class Database:
                 "ON solicitacoes (lembrete)"
             )
             self._remover_legado_nuvem(conn)
-            conn.executescript(LGPD_SQL)
-            conn.commit()
-            # Invariante LGPD: nenhum registro "Atendida" guarda dados identificáveis. Vale
-            # também para bancos antigos e backups restaurados.
-            anonimizados = self._anonimizar_na_conexao(conn)
+            anonimizados = 0
+            if self.anonimizar:
+                conn.executescript(LGPD_SQL)
+                conn.commit()
+                # Invariante LGPD: nenhum registro "Atendida" guarda dados identificáveis. Vale
+                # também para bancos antigos e backups restaurados.
+                anonimizados = self._anonimizar_na_conexao(conn)
+            else:
+                conn.executescript(REMOVER_LGPD_SQL)
             conn.commit()
         finally:
             conn.close()
@@ -485,7 +498,9 @@ class Database:
         if prioridade is not _MANTER:
             sql += ", prioridade = ?"
             params.append(validar_prioridade(prioridade))
-        sql += " WHERE id = ? AND excluido_em IS NULL AND status = ?"
+        # Edita pendentes e atendidos que NÃO foram anonimizados (só existem com a chave desligada)
+        sql += (" WHERE id = ? AND excluido_em IS NULL "
+                "AND (status = ? OR anonimizado_em IS NULL)")
         params.extend([int(registro_id), STATUS_PENDENTE])
         return self._executar(sql, tuple(params)).rowcount > 0
 
@@ -598,7 +613,12 @@ class Database:
             return 0
         conn = self._conectar()
         try:
-            if novo_status == STATUS_ATENDIDA:
+            if novo_status == STATUS_ATENDIDA and not self.anonimizar:
+                alterados = conn.execute(
+                    "UPDATE solicitacoes SET status = ?, lembrete = NULL WHERE excluido_em IS NULL "
+                    f"AND status != ? AND id IN ({marcadores})",
+                    (STATUS_ATENDIDA, STATUS_ATENDIDA, *lista)).rowcount
+            elif novo_status == STATUS_ATENDIDA:
                 # lê ANTES de marcar: o gatilho de segurança apagaria o nome de que a
                 # limpeza do texto precisa
                 linhas = conn.execute(
@@ -622,7 +642,7 @@ class Database:
             conn.commit()
         finally:
             conn.close()
-        if novo_status == STATUS_ATENDIDA and alterados:
+        if novo_status == STATUS_ATENDIDA and alterados and self.anonimizar:
             self._compactar()
             self.sanitizar_backups()
         return alterados
@@ -799,7 +819,10 @@ class Database:
 
     def anonimizar_atendidas(self) -> int:
         """Garante que nenhum registro atendido guarde dados do paciente (também apaga os
-        restos no arquivo e nos backups). Retorna quantos registros foram anonimizados."""
+        restos no arquivo e nos backups). Retorna quantos registros foram anonimizados.
+        Com a anonimização desligada não faz nada (retorna 0)."""
+        if not self.anonimizar:
+            return 0
         conn = self._conectar()
         try:
             total = self._anonimizar_na_conexao(conn)
@@ -810,6 +833,31 @@ class Database:
             self._compactar()
         self.sanitizar_backups()
         return total
+
+    def definir_anonimizacao(self, ativa: bool) -> int:
+        """Liga ou desliga a anonimização em todo o programa (gatilhos do banco incluídos).
+
+        Ligar: anonimiza AGORA todo registro "Atendida" que ainda guarda dados (e limpa os
+        backups); retorna quantos. Desligar: tira os gatilhos; os registros já anonimizados
+        continuam anonimizados (não há como recuperá-los) e os próximos atendidos mantêm os dados."""
+        ativa = bool(ativa)
+        conn = self._conectar()
+        try:
+            conn.executescript(LGPD_SQL if ativa else REMOVER_LGPD_SQL)
+            conn.commit()
+        finally:
+            conn.close()
+        if ativa == self.anonimizar:
+            return 0
+        self.anonimizar = ativa
+        log.warning("Anonimização (LGPD) %s.", "LIGADA" if ativa else "DESLIGADA")
+        return self.anonimizar_atendidas() if ativa else 0
+
+    def contar_atendidos_identificaveis(self) -> int:
+        """Quantos registros atendidos ainda guardam dados do paciente."""
+        return int(self._consultar(
+            "SELECT COUNT(*) FROM solicitacoes "
+            "WHERE status = 'Atendida' AND anonimizado_em IS NULL")[0][0])
 
     def contar_anonimizados(self) -> int:
         """Quantos registros já tiveram os dados do paciente removidos."""
@@ -874,6 +922,8 @@ class Database:
         as cópias antigas continuariam guardando nome e contato. Backups criptografados só
         podem ser tratados com o PIN informado (depois de desbloquear). Retorna quantos
         arquivos foram alterados. Cópias fora desta pasta (pen drive, e-mail) não são tocadas."""
+        if not self.anonimizar:
+            return 0
         try:
             nomes = sorted(os.listdir(self.pasta_backups()))
         except OSError:

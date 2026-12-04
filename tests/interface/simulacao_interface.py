@@ -187,6 +187,12 @@ class CTkCheckBox(Widget):
     def get(self): return self.marcado
     def select(self): self.marcado = 1
     def deselect(self): self.marcado = 0
+class CTkSwitch(Widget):
+    CTK=True; ALLOWED=kws('width','height','switch_width','switch_height','corner_radius','border_width','button_length','bg_color','fg_color','border_color','progress_color','button_color','button_hover_color','text_color','text_color_disabled','text','font','textvariable','onvalue','offvalue','variable','hover','command','state')
+    def setup(self): self.marcado = 0
+    def get(self): return self.marcado
+    def select(self): self.marcado = 1
+    def deselect(self): self.marcado = 0
 class CTkOptionMenu(Widget):
     CTK=True; ALLOWED=kws('width','height','corner_radius','bg_color','fg_color','button_color','button_hover_color','text_color','text_color_disabled','dropdown_fg_color','dropdown_hover_color','dropdown_text_color','font','dropdown_font','values','variable','state','hover','command','dynamic_resizing','anchor')
     def setup(self): self.valor = None
@@ -1449,6 +1455,22 @@ app.chk_lgpd_apagar.select(); app.definir_modo_descricao(True)
 check(app.db.modo_descricao == "apagar" and app.prefs.lgpd_modo_descricao == "apagar", "LGPD: opção 'apagar descrição' vale e é salva")
 app.definir_modo_descricao(False)
 check(app.db.modo_descricao == "limpar", "LGPD: volta ao modo limpar")
+
+# --- chave geral da anonimização
+check(app.sw_lgpd.get() == 1 and app.db.anonimizar, "LGPD: chave geral aparece ligada por padrão")
+RESP["v"] = False
+app.sw_lgpd.deselect(); app.definir_anonimizacao(False)
+check(app.db.anonimizar and app.sw_lgpd.get() == 1, "LGPD: cancelar o aviso mantém a anonimização ligada")
+RESP["v"] = True
+app.sw_lgpd.deselect(); app.definir_anonimizacao(False)
+check(not app.db.anonimizar and app.prefs.lgpd_anonimizar is False and app.sw_lgpd.get() == 0, "LGPD: desligar com confirmação vale e é salvo")
+check(app.chk_lgpd_apagar.cget("state") == "disabled", "LGPD: modo da descrição fica inativo com a chave desligada")
+rid_d = app.db.inserir("Joana Prado", "85 98888-7777", "retorno de exame")
+app._definir_status([rid_d], "Atendida")
+check(app.db.obter(rid_d)[2] == "Joana Prado", "LGPD: com a chave desligada o atendido mantém o nome")
+check("anonimizado" not in app.toast._rotulo.cget("text"), "LGPD: toast não fala em anonimização quando desligada")
+app.sw_lgpd.select(); app.definir_anonimizacao(True)
+check(app.db.anonimizar and app.db.obter(rid_d)[2] == "Paciente anonimizado", "LGPD: ligar de novo anonimiza o que ficou para trás")
 app.mostrar_pagina("novo")
 
 print(f"\n{ok} verificações passaram.")

@@ -24,6 +24,7 @@ CHAVE_MODELOS = "modelos_descricao"
 CHAVE_PRAZOS_RETORNO = "prazos_retorno"
 CHAVE_PRIMEIRO_USO = "primeiro_uso_concluido"
 CHAVE_LGPD_DESCRICAO = "lgpd_modo_descricao"
+CHAVE_LGPD_ANONIMIZAR = "lgpd_anonimizar"
 
 
 def deve_mostrar_primeiro_uso(concluido: bool, total_registros: int, tem_pin: bool) -> bool:
@@ -109,6 +110,16 @@ class Preferencias:
     @lgpd_modo_descricao.setter
     def lgpd_modo_descricao(self, modo: str) -> None:
         self.dados[CHAVE_LGPD_DESCRICAO] = lgpd.modo_valido(modo)
+
+    @property
+    def lgpd_anonimizar(self) -> bool:
+        """Chave geral da anonimização. Só vale desligada se estiver explicitamente `false`:
+        ausente ou inválido = ligada (padrão seguro)."""
+        return self.dados.get(CHAVE_LGPD_ANONIMIZAR) is not False
+
+    @lgpd_anonimizar.setter
+    def lgpd_anonimizar(self, ativa: bool) -> None:
+        self.dados[CHAVE_LGPD_ANONIMIZAR] = bool(ativa)
 
     @property
     def primeiro_uso_concluido(self) -> bool:
