@@ -31,6 +31,7 @@ from typing import Iterable, List, Optional, Tuple
 
 from anotacoes.caminhos import empacotado, pasta_programa
 from anotacoes.nucleo import lgpd, seguranca
+from anotacoes.nucleo.contatos import CONTATOS_SQL, ContatosMixin
 
 log = logging.getLogger(__name__)
 
@@ -270,7 +271,7 @@ def caminho_banco() -> str:
 
 
 # ======================================================================
-class Database:
+class Database(ContatosMixin):
     """Encapsula todas as operações com o banco SQLite."""
 
     def __init__(self, caminho: Optional[str] = None,
@@ -312,6 +313,7 @@ class Database:
             # velocidade, sem risco de corromper o arquivo).
             conn.execute("PRAGMA synchronous = NORMAL;")
         conn.create_function("norm", 1, normalizar)  # busca sem acentos
+        conn.create_function("digitos", 1, lambda t: "".join(c for c in str(t or "") if c.isdigit()))
         return conn
 
     def _checar_ao_abrir(self) -> None:
@@ -368,6 +370,7 @@ class Database:
         try:
             self._ativar_wal(conn)
             conn.executescript(SCHEMA_SQL)
+            conn.executescript(CONTATOS_SQL)
             existentes = {linha[1] for linha in conn.execute("PRAGMA table_info(solicitacoes)")}
             for coluna, definicao in COLUNAS_NOVAS.items():
                 if coluna not in existentes:

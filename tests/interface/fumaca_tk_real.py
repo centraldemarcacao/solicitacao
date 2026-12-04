@@ -106,6 +106,28 @@ def main() -> int:
     passo("painel: página de números locais")
     app.mostrar_pagina("novo")
 
+    # Contatos ativos: lista, painel do paciente, histórico e as duas janelas
+    from anotacoes.interface.mixins import contatos as contatos_gui
+    app.mostrar_pagina("contatos")
+    processar(app)
+    assert app._salvar_contato(None, "Paciente Teste", "52998224725", "85999998888", "obs") is None
+    cid = app.db.listar_contatos()[0][0]
+    app._salvar_interacao(None, "WhatsApp", "", "mensagem enviada")
+    app.atualizar_contatos(selecionar=cid)
+    processar(app)
+    assert app.tabela_contatos.tree.selection() == (str(cid),), "paciente não ficou escolhido"
+    assert len(app.tabela_historico.tree.get_children()) == 1, "histórico não apareceu"
+    dlg = contatos_gui.DialogoContato(app, app.db.obter_contato(cid), app._salvar_contato)
+    processar(app)
+    dlg.destroy()
+    dlg = contatos_gui.DialogoInteracao(app, "Ligação", None, app._salvar_interacao, None)
+    processar(app)
+    dlg.destroy()
+    app.db.excluir_contato(cid)
+    app.atualizar_contatos()
+    passo("contatos: lista, histórico e janelas")
+    app.mostrar_pagina("novo")
+
     for atalho, aba in (("backup", "_aba_backup"),):
         app.mostrar_pagina(atalho)
         processar(app)

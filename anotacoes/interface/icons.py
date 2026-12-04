@@ -91,6 +91,11 @@ def _clipboard(d, c):
     _linha(d, [(22, 42), (35, 42)], c, 4.5)
 
 
+def _phone(d, c):
+    d.rounded_rectangle(_caixa(17, 6, 47, 58), radius=_s(7), outline=c, width=_s(5))
+    _linha(d, [(27, 48), (37, 48)], c, 4.5)
+
+
 def _warning(d, c):
     _linha(d, [(32, 9), (57, 53), (7, 53), (32, 9)], c, 5)
     _linha(d, [(32, 25), (32, 38)], c, 5)
@@ -223,6 +228,7 @@ _DESENHOS = {
     "eye": _eye,
     "clipboard": _clipboard,
     "warning": _warning,
+    "phone": _phone,
     "check_circle": _check_circle,
 }
 

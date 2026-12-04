@@ -3,6 +3,13 @@
 Formato: versão mais recente primeiro. As versões são publicadas em **Releases**
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
+## 3.4.0 — Contatos ativos
+* **Nova página "Contatos ativos"**: caderno das ligações e mensagens de WhatsApp com pacientes em acompanhamento.
+  Lista (Nome, CPF mascarado, Telefone) à esquerda; à direita, os dados do paciente, a observação geral e o histórico
+  (quando, tipo, observação). Busca por nome, CPF ou telefone; "Mostrar CPF" revela o número.
+* **Sem anonimização**: o caderno fica em tabelas próprias e não é alterado ao atender solicitações (decisão da instituição).
+  Entra nos backups. Excluir um paciente apaga também o histórico dele.
+
 ## 3.3.0 — Campos opcionais, avisos de LGPD, implantação por GPO e assinatura
 * **Nenhum campo é obrigatório** (basta preencher ao menos um para salvar).
 * **Máscara de telefone** no contato (ao sair do campo) e **aviso** quando o contato parece um CPF ou a descrição parece ter dado pessoal.

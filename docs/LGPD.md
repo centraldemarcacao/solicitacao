@@ -8,6 +8,12 @@ Ao marcar uma solicitação como **Atendida**, no mesmo instante e sem volta:
   datas de nascimento e nomes; modo **apagar** troca o texto todo por "[Descrição removida na anonimização]".
 Escolha o modo em **Configurações > Segurança > Privacidade**.
 
+## Contatos ativos (sem anonimização)
+A página **Contatos ativos** guarda nome, CPF, telefone e histórico de ligações/WhatsApp de pacientes em acompanhamento. Por decisão da
+instituição, **esses dados NÃO são anonimizados** e permanecem até alguém excluir o paciente (**Excluir** apaga também o histórico).
+Cuidados: o CPF aparece mascarado nas telas (use *Mostrar CPF* só quando precisar); proteja o computador (BitLocker, PIN do programa);
+os backups também guardam o caderno; apague os pacientes cujo acompanhamento terminou, conforme a regra de retenção do hospital.
+
 ## Campos opcionais e avisos ao digitar
 Nenhum campo do formulário é obrigatório (só é preciso preencher ao menos um para salvar). O contato ganha máscara de telefone
 ao sair do campo, e o programa **avisa**, sem bloquear, quando o contato parece um CPF ou quando a descrição parece ter CPF,

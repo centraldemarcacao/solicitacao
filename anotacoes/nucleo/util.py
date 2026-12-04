@@ -167,3 +167,22 @@ def formatar_contato(texto: str) -> str:
     if len(d) == 8:
         return f"{d[:4]}-{d[4:]}"
     return texto
+
+
+def formatar_cpf(texto: str) -> str:
+    """11 dígitos viram 123.456.789-09; qualquer outra coisa fica como foi digitada."""
+    import re
+    d = re.sub(r"\D", "", texto or "")
+    if len(d) == 11 and re.fullmatch(r"[\d.\-\s]*", texto or ""):
+        return f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"
+    return (texto or "").strip()
+
+
+def mascarar_cpf(texto: str) -> str:
+    """Para mostrar em listas: 529.982.247-25 -> 529.***.***-25 (vazio continua vazio)."""
+    import re
+    d = re.sub(r"\D", "", texto or "")
+    if len(d) == 11:
+        return f"{d[:3]}.***.***-{d[9:]}"
+    return "***" if d else (texto or "")
+
