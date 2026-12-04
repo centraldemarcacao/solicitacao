@@ -3,6 +3,10 @@
 Formato: versão mais recente primeiro. As versões são publicadas em **Releases**
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
+## 3.2.0 — Atualizar de arquivo
+* **Atualizar de arquivo** (Configurações > Diagnóstico): atualização manual sem internet nem certificado. Escolha o `Anotacoes.exe`
+  baixado pelo navegador (com o `SHA256.txt` da Release na mesma pasta); o programa confere o SHA-256, faz backup e troca a versão.
+
 ## 3.1.0 — Chave geral da anonimização
 * **Interruptor da anonimização** (Configurações > Segurança > Privacidade): liga/desliga em todo o programa, com confirmação.
   Ligada é o padrão; ao religar, o que ficou sem anonimizar é anonimizado na hora.

@@ -308,6 +308,8 @@ class ConfiguracoesMixin:
         self.btn_testar.pack(side="left")
         self._botao(barra, "Importar certificado da rede", self.importar_certificado_rede).pack(
             side="left", padx=(10, 0))
+        self._botao(barra, "Atualizar de arquivo", self.atualizar_de_arquivo).pack(
+            side="left", padx=(10, 0))
         self.lbl_testando = ctk.CTkLabel(barra, text="", font=fonte(13), text_color=T.TEXTO_SUAVE)
         self.lbl_testando.pack(side="left", padx=14)
         self.quadro_testes = ctk.CTkFrame(aba, fg_color="transparent")

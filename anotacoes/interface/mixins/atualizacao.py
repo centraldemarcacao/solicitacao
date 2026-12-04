@@ -16,6 +16,7 @@ import os
 import queue
 import sys
 import threading
+from tkinter import filedialog
 
 import customtkinter as ctk
 
@@ -101,6 +102,37 @@ class AtualizacaoMixin:
                 self.toast.mostrar(f"Você já está na versão mais recente (v{T.VERSAO}).", "sucesso")
         else:
             self._oferecer_atualizacao(dado)
+
+    def atualizar_de_arquivo(self) -> None:
+        """Atualização manual, sem internet nem certificado: escolhe o Anotacoes.exe baixado
+        (o SHA256.txt da Release deve estar na mesma pasta)."""
+        if not updater.pode_atualizar_sozinho():
+            self.toast.mostrar(
+                "Este programa não pode se atualizar sozinho (use o .exe instalado, em uma pasta "
+                "com permissão de gravação).", "aviso", 8000)
+            return
+        caminho = filedialog.askopenfilename(
+            parent=self, title="Escolher o novo Anotacoes.exe (com o SHA256.txt na mesma pasta)",
+            filetypes=[("Programa", "*.exe"), ("Todos os arquivos", "*.*")])
+        if not caminho:
+            return
+        try:
+            novo = updater.preparar_de_arquivo(caminho, os.path.dirname(sys.executable))
+        except updater.ErroAtualizacao as exc:
+            self.toast.mostrar(str(exc), "erro", 9000)
+            return
+        if not DialogoConfirmacao.perguntar(
+                self, "Atualizar a partir de arquivo?", os.path.basename(caminho),
+                "O arquivo confere com o SHA256.txt. Seus registros não serão alterados e um "
+                "backup é feito antes. Use só arquivos baixados da Release oficial.",
+                "Atualizar agora", nome_icone="restore", cor=T.TEAL,
+                cor_hover=T.TEAL_ESCURO, cor_clara=T.TEAL_CLARO):
+            try:
+                os.remove(novo)
+            except OSError:
+                pass
+            return
+        self._finalizar_atualizacao(novo)
 
     # --- Oferta e download ----------------------------------------------
     def _oferecer_atualizacao(self, info) -> None:
