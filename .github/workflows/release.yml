@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSAO_BASE: "3.2"      # maior.menor; o terceiro número é o da execução (sobe sozinho)
+  VERSAO_BASE: "3.3"      # maior.menor; o terceiro número é o da execução (sobe sozinho)
 
 jobs:
   testes:
@@ -33,6 +33,11 @@ jobs:
     needs: testes
     runs-on: windows-latest
     timeout-minutes: 25
+    env:
+      # Opcionais (veja docs/ASSINATURA.md e docs/IMPLANTACAO_GPO.md); vazios = recurso desligado.
+      ASSINAR_PFX_BASE64: ${{ secrets.CERT_PFX_BASE64 }}
+      ASSINAR_SENHA: ${{ secrets.CERT_PFX_SENHA }}
+      CONFIGURACAO_JSON: ${{ secrets.CONFIGURACAO_JSON }}
 
     steps:
       - name: Baixar o código
@@ -91,6 +96,15 @@ jobs:
           # ao se atualizar. Pode ser removida quando todos estiverem na versão nova.
           Copy-Item "dist\Anotacoes.exe" "dist\AnotacoesHospitalares.exe"
 
+      # Assinatura digital (opcional): só roda se os segredos CERT_PFX_BASE64 e CERT_PFX_SENHA
+      # existirem no repositório (Settings > Secrets and variables > Actions). Veja docs/ASSINATURA.md.
+      - name: Assinar o executável (opcional)
+        if: ${{ env.ASSINAR_PFX_BASE64 != '' }}
+        run: |
+          ./scripts/assinar.ps1 -Arquivos dist\Anotacoes.exe
+          # a cópia com o nome antigo é refeita DEPOIS de assinar (os dois ficam idênticos)
+          Copy-Item "dist\Anotacoes.exe" "dist\AnotacoesHospitalares.exe" -Force
+
       # Abre o programa por alguns segundos para ver se ele fecha sozinho
       # (sintoma de arquivos faltando no pacote). OBRIGATÓRIO: falhou, não publica.
       - name: Testar se o executável abre
@@ -109,8 +123,11 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
           if (-not (Test-Path $iscc)) { throw "Inno Setup não encontrado." }
+          # Configuração da instituição embutida (opcional): segredo/variável CONFIGURACAO_JSON.
+          if ($env:CONFIGURACAO_JSON) { Set-Content -Path "dist\configuracao.json" -Value $env:CONFIGURACAO_JSON -Encoding UTF8 }
           & $iscc "/DAppVersao=$env:VERSAO" "installer\anotacoes.iss"
           if (-not (Test-Path "dist\Anotacoes-Instalador.exe")) { throw "O instalador não foi gerado." }
+          if ($env:ASSINAR_PFX_BASE64) { ./scripts/assinar.ps1 -Arquivos dist\Anotacoes-Instalador.exe }
 
       - name: Calcular a assinatura SHA-256 (para auditoria da TI)
         run: |

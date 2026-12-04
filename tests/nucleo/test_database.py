@@ -35,11 +35,11 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(regs[0][0], rid)
         self.assertEqual(regs[0][5], STATUS_PENDENTE)
 
-    def test_validacao_campos_vazios(self):
-        with self.assertRaises(ValueError):
-            self.db.inserir("João", "x", "")
-        with self.assertRaises(ValueError):
-            self.db.inserir("João", "x", "   ")
+    def test_nenhum_campo_e_obrigatorio(self):
+        for args in (("João", "x", ""), ("", "x", "   "), ("", "", "só descrição"), ("", "", "")):
+            rid = self.db.inserir(*args)
+            self.assertEqual(self.db.obter(rid)[4], args[2].strip())
+        self.assertTrue(self.db.atualizar(rid, "", "", ""))
 
     def test_nome_e_opcional(self):
         rid = self.db.inserir("   ", "ramal 1", "sem nome informado")
@@ -190,8 +190,6 @@ class TestDatabase(unittest.TestCase):
     def test_atualizar_valida_campos(self):
         rid = self.db.inserir("Ana", "", "x")
         with self.assertRaises(ValueError):
-            self.db.atualizar(rid, "Ana", "", "")
-        with self.assertRaises(ValueError):
             self.db.atualizar(rid, "A" * (MAX_NOME + 1), "", "x")
         self.assertEqual(self.db.obter(rid)[2], "Ana")          # nada foi alterado
 
@@ -203,10 +201,8 @@ class TestDatabase(unittest.TestCase):
 
     def test_validar_campos(self):
         self.assertEqual(validar_campos("Ana", "", "x"), {})
-        self.assertEqual(set(validar_campos("", "", "")), {"descricao"})          # nome é opcional
-        self.assertEqual(set(validar_campos("", "", "", exigir_contato=True)), {"contato", "descricao"})
-        self.assertEqual(validar_campos("", "ramal", "x", exigir_contato=True), {})
-        self.assertEqual(validar_campos("Ana", "", "x", exigir_contato=True), {"contato": "Informe o contato."})
+        self.assertEqual(validar_campos("", "", ""), {})                           # nada é obrigatório
+        self.assertEqual(validar_campos("", "ramal", "x"), {})
         self.assertEqual(set(validar_campos("Ana", "c" * 81, "x")), {"contato"})
 
     # ---------------- lixeira ----------------

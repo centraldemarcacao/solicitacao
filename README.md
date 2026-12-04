@@ -110,6 +110,7 @@ Atalhos principais: `Ctrl+N` novo · `Ctrl+S` salvar · `Ctrl+F` buscar · `F2` 
 * **[Guia da equipe](docs/GUIA_EQUIPE.md): instalar, configurar e atualizar (comece por aqui).**
 * [LGPD](docs/LGPD.md): anonimização, garantias e limites.
 * [Conexão segura](docs/CONEXAO_SEGURA.md): certificados e atualização sem parar.
+* [Instalação por GPO](docs/IMPLANTACAO_GPO.md) e [assinatura digital](docs/ASSINATURA.md).
 * [Arquitetura](docs/arquitetura.md): camadas, dados, convenções.
 * [Publicar uma versão](docs/publicar-versao.md): tag, Release e atualização automática.
 * [Personalizar nome, logo e ícone](docs/personalizar-e-seguranca.md).

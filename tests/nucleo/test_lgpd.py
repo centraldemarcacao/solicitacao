@@ -85,7 +85,8 @@ class TestAnonimizarTexto(unittest.TestCase):
     def test_descricao_nunca_fica_vazia(self):
         self.assertEqual(lgpd.descricao_anonimizada("Maria", "Maria", ""),
                          "[nome removido]")
-        self.assertEqual(lgpd.descricao_anonimizada("", "", ""), lgpd.TEXTO_DESCRICAO_APAGADA)
+        self.assertEqual(lgpd.descricao_anonimizada("", "", ""), "")          # nada escrito
+        self.assertEqual(lgpd.descricao_anonimizada("98765-4321", "", ""), "[telefone removido]")
 
     def test_modo_apagar(self):
         self.assertEqual(lgpd.descricao_anonimizada("Solicita água", "Ana", "1", lgpd.MODO_APAGAR),
@@ -353,6 +354,33 @@ class TestMigracaoDeBancoComNuvem(BaseBanco):
         self.assertNotIn(b"Antonieta", dados)
         self.assertNotIn(b"98888", dados)
         Database(caminho)                                         # reabrir não quebra
+
+
+class TestAvisoEMascara(unittest.TestCase):
+    def test_detecta_dados_pessoais(self):
+        d = lgpd.detectar_dados_pessoais
+        self.assertIn("CPF", d("CPF 123.456.789-09 pede retorno"))
+        self.assertIn("CPF", d("529.982.247-25"))
+        self.assertIn("CPF", d("52998224725"))                     # 11 dígitos de CPF válido
+        self.assertNotIn("CPF", d("85999998888"))                  # celular, não CPF válido
+        self.assertIn("telefone", d("ligar 85 99999-8888"))
+        self.assertIn("e-mail", d("fulano@x.com"))
+        self.assertIn("nome de pessoa", d("Solicita Maria Souza"))
+        self.assertIn("nome de pessoa", d("paciente José"))
+        self.assertIn("nome de pessoa", d("pediu para falar com joana", ("Joana Prado",)))
+        self.assertEqual(d("Solicita Água e Travesseiro, retorno amanhã"), [])
+        self.assertEqual(d(""), [])
+
+    def test_mascara_do_contato(self):
+        from anotacoes.nucleo.util import formatar_contato as f
+        self.assertEqual(f("85999998888"), "(85) 99999-8888")
+        self.assertEqual(f("(85)33334444"), "(85) 3333-4444")
+        self.assertEqual(f("999998888"), "99999-8888")
+        self.assertEqual(f("ramal 2345"), "ramal 2345")
+        self.assertEqual(f("2345"), "2345")
+        self.assertEqual(f("a@b.com"), "a@b.com")
+        self.assertEqual(f("52998224725"), "52998224725")           # CPF válido: não vira telefone
+        self.assertEqual(f(""), "")
 
 
 class TestChaveGeralDaAnonimizacao(BaseBanco):

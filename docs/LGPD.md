@@ -8,6 +8,11 @@ Ao marcar uma solicitação como **Atendida**, no mesmo instante e sem volta:
   datas de nascimento e nomes; modo **apagar** troca o texto todo por "[Descrição removida na anonimização]".
 Escolha o modo em **Configurações > Segurança > Privacidade**.
 
+## Campos opcionais e avisos ao digitar
+Nenhum campo do formulário é obrigatório (só é preciso preencher ao menos um para salvar). O contato ganha máscara de telefone
+ao sair do campo, e o programa **avisa**, sem bloquear, quando o contato parece um CPF ou quando a descrição parece ter CPF,
+telefone, e-mail, número de documento, data de nascimento ou nome de pessoa. É só um alerta: a limpeza definitiva acontece ao atender.
+
 ## Chave geral: ligar e desligar
 * **Padrão: LIGADA.** Em **Configurações > Segurança > Privacidade** há o interruptor *Anonimização ligada*.
 * **Desligar** pede confirmação: ao atender, nome, contato e descrição **ficam guardados** no computador. Use só com

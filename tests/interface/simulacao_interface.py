@@ -304,13 +304,10 @@ app = gui.App()
 check(not mb.erros, "aplicativo abre sem erros (todos os widgets aceitos pela API)")
 check(app.paginas["novo"].mapped and not app.paginas["historico"].mapped, "página inicial = Novo registro")
 
-# Validação: campos vazios
+# Validação: nenhum campo é obrigatório, mas não grava registro totalmente vazio
 app.salvar_registro()
-check(app.err_contato.cget("text") == "Informe o contato." and app.err_nome.cget("text") == "",
-      "contato é obrigatório e o nome não")
-check(app.err_desc.cget("text") == "Descreva a solicitação.", "erro inline da descrição")
-check("obrigatórios" in app.toast._rotulo.cget("text"), "aviso 'Preencha os campos obrigatórios.'")
-check(app.db.listar() == [], "nada gravado com campos vazios")
+check("ao menos um campo" in app.toast._rotulo.cget("text"), "formulário totalmente vazio: pede ao menos um campo")
+check(app.db.listar() == [], "nada gravado com todos os campos vazios")
 
 # Digitar limpa o erro
 app.ent_contato.text = "Ramal 2045"
@@ -336,22 +333,28 @@ app.salvar_registro()
 check("120" in app.err_nome.cget("text") and len(app.db.listar()) == 1, "nome acima do limite é rejeitado")
 app.limpar_formulario()
 
-# Nome opcional / contato obrigatório / altura mínima da janela
+# Nenhum campo obrigatório / altura mínima da janela
 app.limpar_formulario()
 app.ent_nome.text, app.ent_contato.text, app.txt_desc.text = "Fulano", "", "tem nome, falta contato"
 n_antes = len(app.db.listar())
 app.salvar_registro()
-check(app.err_contato.cget("text") == "Informe o contato." and len(app.db.listar()) == n_antes,
-      "sem contato o registro não é salvo (mesmo com nome)")
-check("obrigatórios" in app.toast._rotulo.cget("text"), "aviso de campos obrigatórios quando falta o contato")
+check(len(app.db.listar()) == n_antes + 1, "sem contato o registro É salvo (contato não é obrigatório)")
+app.limpar_formulario()
+app.ent_nome.text, app.ent_contato.text, app.txt_desc.text = "", "(84) 99999-0000", ""
+n_antes = len(app.db.listar())
+app.salvar_registro()
+check(len(app.db.listar()) == n_antes + 1, "só o contato (sem nome e sem descrição) também salva")
 app.limpar_formulario()
 app.ent_nome.text, app.ent_contato.text, app.txt_desc.text = "", "(84) 99999-0000", "sem nome informado"
 app.salvar_registro()
 sem_nome = [r for r in app.db.listar() if r[2] == ""]
-check(len(sem_nome) == 1 and "sucesso" in app.toast._rotulo.cget("text"), "registro sem nome é salvo")
+check(len(sem_nome) == 2 and "sucesso" in app.toast._rotulo.cget("text"), "registro sem nome é salvo")
 app.mostrar_pagina("historico")
 check(any(v["values"][2] == "Sem nome" for v in app.tabela.tree.rows.values()), "histórico mostra 'Sem nome' quando não há nome")
-app.db.excluir(sem_nome[0][0]); app.db.apagar_definitivamente([sem_nome[0][0]])
+_extras = [r[0] for r in app.db.listar() if r[1] != "" and (r[2] == "Fulano" or r[2] == "")]
+for _rid in _extras:
+    app.db.excluir(_rid)
+app.db.apagar_definitivamente(_extras)
 app.mostrar_pagina("novo")
 from anotacoes.interface import janela as _jan
 registrado = []
@@ -452,10 +455,10 @@ def textos(w, acc=None):
     for k in w.kids: textos(k, acc)
     return acc
 tf = textos(app.paginas["novo"])
-check("Contato *" in tf and "Nome" in tf and "Nome *" not in tf, "rótulos do formulário: 'Contato *' (obrigatório) e 'Nome' (opcional)")
+check("Contato" in tf and "Nome" in tf and not any(t.endswith(" *") for t in tf), "rótulos do formulário sem asterisco (nada é obrigatório)")
 check(not any("paciente" in t.lower() and "Nome" in t for t in tf), "'Nome do paciente' não existe mais no formulário")
 check(not any("ramal" in t.lower() or "e-mail" in t.lower() or "(" in t and "Contato" in t for t in tf if t.startswith("Contato")), "rótulo de contato sem parênteses")
-check(tf.index("Contato *") < tf.index("Nome") < tf.index("Descrição da solicitação *"), "ordem: Contato, Nome, Descrição")
+check(tf.index("Contato") < tf.index("Nome") < tf.index("Descrição da solicitação"), "ordem: Contato, Nome, Descrição")
 check(app.ent_contato._cfg["placeholder_text"] == "Ex.: (84) 99999-0000", "dica do contato só com telefone")
 base_ids = {r[0] for r in app.db.listar()}
 hoje, amanha = date.today(), date.today() + timedelta(days=1)
@@ -1485,5 +1488,16 @@ _fd.CAMINHO["abrir"] = "/nao/existe/Anotacoes.exe"; app.atualizar_de_arquivo()
 check("Arquivo não encontrado" in app.toast._rotulo.cget("text"), "Atualização: arquivo inexistente mostra o motivo")
 _fd.CAMINHO["abrir"] = ""; app.atualizar_de_arquivo()
 updater.pode_atualizar_sozinho = _pode
+
+# --- aviso de dados pessoais e máscara do contato
+app.mostrar_pagina("novo"); app.limpar_formulario()
+app.ent_nome.text, app.txt_desc.text = "", "Paciente Maria Souza, CPF 529.982.247-25"
+app._atualizar_contador()
+check("CPF" in app.lbl_aviso_desc.cget("text") and "nome de pessoa" in app.lbl_aviso_desc.cget("text"), "formulário: avisa CPF e nome na descrição")
+app.txt_desc.text = "Troca de leito"; app._atualizar_contador()
+check(app.lbl_aviso_desc.cget("text") == "", "formulário: sem dado pessoal, sem aviso")
+app.ent_contato.text = "85999998888"; app.ent_contato.fire("<FocusOut>") if hasattr(app.ent_contato, "fire") else None
+app.limpar_formulario()
+check(app.lbl_aviso_desc.cget("text") == "", "limpar formulário apaga o aviso")
 
 print(f"\n{ok} verificações passaram.")

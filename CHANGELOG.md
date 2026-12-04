@@ -3,6 +3,13 @@
 Formato: versão mais recente primeiro. As versões são publicadas em **Releases**
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
+## 3.3.0 — Campos opcionais, avisos de LGPD, implantação por GPO e assinatura
+* **Nenhum campo é obrigatório** (basta preencher ao menos um para salvar).
+* **Máscara de telefone** no contato (ao sair do campo) e **aviso** quando o contato parece um CPF ou a descrição parece ter dado pessoal.
+* **Implantação por GPO**: `scripts/implantar_equipe.ps1` (instalação silenciosa sem administrador, `configuracao.json` e certificados iguais para todos)
+  e `CONFIGURACAO_JSON` opcional embutido no instalador (`docs/IMPLANTACAO_GPO.md`).
+* **Assinatura digital** opcional do `.exe` e do instalador (`scripts/assinar.ps1`, segredos `CERT_PFX_BASE64`/`CERT_PFX_SENHA`; `docs/ASSINATURA.md`).
+
 ## 3.2.0 — Atualizar de arquivo
 * **Atualizar de arquivo** (Configurações > Diagnóstico): atualização manual sem internet nem certificado. Escolha o `Anotacoes.exe`
   baixado pelo navegador (com o `SHA256.txt` da Release na mesma pasta); o programa confere o SHA-256, faz backup e troca a versão.

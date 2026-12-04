@@ -40,6 +40,10 @@ gerá-lo, ou distribua o arquivo por GPO (copiar arquivo).
    `SHA256.txt` e, por último, `versao.json`).
 3. Os computadores verificam ao abrir e a cada 6 horas, conferem o SHA-256 e se atualizam. Os dados são preservados.
 
+## 4b. Instalação silenciosa por GPO e assinatura digital
+* Todos recebem o programa e a mesma configuração, sem ninguém clicar: [IMPLANTACAO_GPO.md](IMPLANTACAO_GPO.md).
+* Menos bloqueios de antivírus/SmartScreen com o `.exe` assinado: [ASSINATURA.md](ASSINATURA.md).
+
 ## 5. Conferir se está tudo certo
 No computador do usuário: `Anotacoes.exe --verificar-conexao` (ou **Configurações > Diagnóstico**).
 Mostra `[ OK ]`, `[AVISO]` ou `[ERRO]` para certificados, pasta de atualização e GitHub. Código de saída 1 se houver erro

@@ -36,6 +36,9 @@ if exist assets\logo.png set OPCOES=%OPCOES% --add-data "assets\logo.png;."
 %PY% -m PyInstaller %OPCOES% main.py
 if errorlevel 1 goto erro
 
+REM Assinatura digital opcional: defina ASSINAR_PFX (arquivo .pfx) e ASSINAR_SENHA antes de rodar.
+if defined ASSINAR_PFX powershell -NoProfile -ExecutionPolicy Bypass -File scripts\assinar.ps1 -Arquivos dist\Anotacoes.exe
+
 echo.
 echo [3/3] Concluido!
 echo O executavel esta em: dist\Anotacoes.exe

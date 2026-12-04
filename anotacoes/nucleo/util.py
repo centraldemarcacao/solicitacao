@@ -147,3 +147,23 @@ def saudacao(hora: int) -> str:
     """Bom dia / Boa tarde / Boa noite conforme a hora."""
     return "Bom dia" if hora < 12 else "Boa tarde" if hora < 18 else "Boa noite"
 
+
+def formatar_contato(texto: str) -> str:
+    """Máscara de telefone ao sair do campo: só números (ou com ( ) - e espaços) viram
+    (84) 99999-0000, (84) 3333-4444, 99999-0000 ou 3333-4444. Qualquer outra coisa (ramal curto,
+    e-mail, texto, CPF válido) fica como está."""
+    import re
+    from anotacoes.nucleo import lgpd
+    texto = (texto or "").strip()
+    if not texto or re.search(r"[^\d\s().+\-]", texto) or lgpd.tem_cpf(texto):
+        return texto
+    d = re.sub(r"\D", "", texto)
+    if len(d) == 11:
+        return f"({d[:2]}) {d[2:7]}-{d[7:]}"
+    if len(d) == 10:
+        return f"({d[:2]}) {d[2:6]}-{d[6:]}"
+    if len(d) == 9:
+        return f"{d[:5]}-{d[5:]}"
+    if len(d) == 8:
+        return f"{d[:4]}-{d[4:]}"
+    return texto
