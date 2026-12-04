@@ -1473,4 +1473,17 @@ app.sw_lgpd.select(); app.definir_anonimizacao(True)
 check(app.db.anonimizar and app.db.obter(rid_d)[2] == "Paciente anonimizado", "LGPD: ligar de novo anonimiza o que ficou para trás")
 app.mostrar_pagina("novo")
 
+# --- atualizar de arquivo (fora do .exe empacotado o programa não se atualiza sozinho)
+app._trocar_aba_config("Diagnóstico")
+check(callable(app.atualizar_de_arquivo), "Atualização: 'Atualizar de arquivo' disponível")
+_pode = updater.pode_atualizar_sozinho
+updater.pode_atualizar_sozinho = lambda: False
+app.atualizar_de_arquivo()
+check("não pode se atualizar sozinho" in app.toast._rotulo.cget("text"), "Atualização: fora do .exe instalado, avisa em vez de falhar")
+updater.pode_atualizar_sozinho = lambda: True
+_fd.CAMINHO["abrir"] = "/nao/existe/Anotacoes.exe"; app.atualizar_de_arquivo()
+check("Arquivo não encontrado" in app.toast._rotulo.cget("text"), "Atualização: arquivo inexistente mostra o motivo")
+_fd.CAMINHO["abrir"] = ""; app.atualizar_de_arquivo()
+updater.pode_atualizar_sozinho = _pode
+
 print(f"\n{ok} verificações passaram.")

@@ -324,5 +324,52 @@ class TestPastaDeRede(unittest.TestCase):
             self.assertIsNone(updater.buscar_na_pasta(rede))           # falta exe e hash
 
 
+class TestAtualizarDeArquivo(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        self.down = os.path.join(self.t.name, "down"); os.makedirs(self.down)
+        self.prog = os.path.join(self.t.name, "prog"); os.makedirs(self.prog)
+        self.exe = os.path.join(self.down, "Anotacoes.exe")
+        with open(self.exe, "wb") as f:
+            f.write(b"MZ conteudo do programa")
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def hash(self, texto=None):
+        h = texto or hashlib.sha256(open(self.exe, "rb").read()).hexdigest()
+        with open(os.path.join(self.down, "SHA256.txt"), "w") as f:
+            f.write(f"{h}  Anotacoes.exe\n")
+
+    def test_arquivo_conferido_fica_pronto(self):
+        self.hash()
+        novo = updater.preparar_de_arquivo(self.exe, self.prog)
+        self.assertTrue(os.path.isfile(novo))
+        self.assertEqual(open(novo, "rb").read(), open(self.exe, "rb").read())
+        self.assertEqual(os.listdir(self.prog), [os.path.basename(novo)])   # sem .part sobrando
+
+    def test_sem_sha256_txt_recusa(self):
+        with self.assertRaises(updater.ErroAtualizacao):
+            updater.preparar_de_arquivo(self.exe, self.prog)
+
+    def test_hash_diferente_recusa_e_nao_deixa_restos(self):
+        self.hash("0" * 64)
+        with self.assertRaises(updater.ErroAtualizacao):
+            updater.preparar_de_arquivo(self.exe, self.prog)
+        self.assertEqual(os.listdir(self.prog), [])
+
+    def test_nao_executavel_recusa(self):
+        with open(self.exe, "wb") as f:
+            f.write(b"texto qualquer")
+        self.hash()
+        with self.assertRaises(updater.ErroAtualizacao):
+            updater.preparar_de_arquivo(self.exe, self.prog)
+        self.assertEqual(os.listdir(self.prog), [])
+
+    def test_arquivo_inexistente(self):
+        with self.assertRaises(updater.ErroAtualizacao):
+            updater.preparar_de_arquivo(os.path.join(self.down, "nao.exe"), self.prog)
+
+
 if __name__ == "__main__":
     unittest.main()

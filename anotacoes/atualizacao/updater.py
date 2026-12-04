@@ -233,6 +233,58 @@ def baixar(info: InfoAtualizacao, pasta: str, progresso=None, cancelar=None,
         raise
 
 
+def preparar_de_arquivo(caminho: str, pasta: str) -> str:
+    """Atualização MANUAL, sem rede nem certificado: confere um Anotacoes.exe baixado (pelo
+    navegador, por pen drive...) e o deixa pronto para a troca. O SHA256.txt da mesma Release
+    precisa estar na MESMA pasta do .exe. Retorna o caminho do arquivo verificado."""
+    if not os.path.isfile(caminho):
+        raise ErroAtualizacao("Arquivo não encontrado.")
+    tamanho = os.path.getsize(caminho)
+    if tamanho > LIMITE_TAMANHO:
+        raise ErroAtualizacao("Arquivo grande demais para ser o programa.")
+    arq_hash = os.path.join(os.path.dirname(caminho), NOME_HASH)
+    if not os.path.isfile(arq_hash):
+        raise ErroAtualizacao(
+            f"Baixe também o {NOME_HASH} da mesma Release e deixe na mesma pasta do .exe: "
+            "ele garante que o arquivo não foi alterado.")
+    try:
+        with open(arq_hash, "rb") as f:
+            texto = f.read(4096).decode("utf-8", "ignore")
+    except OSError as exc:
+        raise ErroAtualizacao(f"Não foi possível ler o {NOME_HASH}: {exc}") from exc
+    achado = re.search(r"\b[0-9a-fA-F]{64}\b", texto)
+    if not achado:
+        raise ErroAtualizacao(f"{NOME_HASH} inválido (sem a assinatura SHA-256).")
+    destino = os.path.join(pasta, "AnotacoesHospitalares.novo.exe")
+    parcial = destino + ".part"
+    sha = hashlib.sha256()
+    try:
+        with open(caminho, "rb") as origem, open(parcial, "wb") as f:
+            primeiro = origem.read(2)
+            if primeiro != b"MZ":
+                raise ErroAtualizacao("O arquivo escolhido não é um executável do Windows.")
+            sha.update(primeiro)
+            f.write(primeiro)
+            while True:
+                bloco = origem.read(256 * 1024)
+                if not bloco:
+                    break
+                sha.update(bloco)
+                f.write(bloco)
+        if sha.hexdigest() != achado.group(0).lower():
+            raise ErroAtualizacao("O arquivo não confere com o SHA256.txt (pode estar corrompido "
+                                  "ou ser de outra versão). Baixe os dois de novo.")
+        os.replace(parcial, destino)
+        return destino
+    except OSError as exc:
+        raise ErroAtualizacao(f"Não foi possível preparar a atualização: {exc}") from exc
+    finally:
+        try:
+            os.remove(parcial)
+        except OSError:
+            pass
+
+
 def pode_atualizar_sozinho() -> bool:
     """Só no .exe (PyInstaller), no Windows, em pasta com permissão de gravação."""
     return (sys.platform == "win32" and getattr(sys, "frozen", False)

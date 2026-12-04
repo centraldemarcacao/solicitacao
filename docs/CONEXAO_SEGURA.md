@@ -12,6 +12,12 @@ Só a **atualização** usa conexão segura. O programa **nunca para** por causa
    `%LOCALAPPDATA%\AnotacoesHospitalares`) ou numa pasta de rede (`pasta_certificados`). É lida a cada conexão: trocar o arquivo basta,
    sem reiniciar. Também vale `ca-extra.pem` e **Configurações > Diagnóstico > Importar certificado da rede**.
 
+## Atualização manual por arquivo (sem internet e sem certificado)
+Se a rede bloquear tudo, o usuário atualiza sozinho: no navegador (que já confia na rede), baixe da Release do GitHub o
+`Anotacoes.exe` **e** o `SHA256.txt`, deixe-os na **mesma pasta** e use **Configurações > Diagnóstico > Atualizar de arquivo**.
+O programa confere o SHA-256 (sem o `SHA256.txt` ou com hash diferente, recusa), faz backup e troca a versão. Os dados e o
+`configuracao.json` ficam como estão.
+
 ## Aviso de validade
 O diagnóstico lê os certificados das pastas: **aviso 30 dias antes de vencer** e **erro se vencido**. Assim a TI troca a tempo.
 
