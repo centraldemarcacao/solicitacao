@@ -255,8 +255,8 @@ class BloqueioMixin:
         ctk.CTkButton(miolo, text="Fechar o programa", width=300, height=34,
                       font=fonte(13), fg_color="transparent", text_color=T.TEXTO_SUAVE,
                       hover_color=T.FUNDO, command=self._ao_fechar).pack(pady=(10, 0))
-        self._ent_pin.bind("<Return>", lambda _e: self._tentar_desbloquear())
-        self._ent_pin.bind("<FocusOut>", lambda _e: self.after(50, self._refocar_pin))
+        self._ent_pin.bind("<Return>", lambda _e=None: self._tentar_desbloquear())
+        self._ent_pin.bind("<FocusOut>", lambda _e=None: self.after(50, self._refocar_pin))
         self.after(120, self._refocar_pin)
 
     def _refocar_pin(self) -> None:
