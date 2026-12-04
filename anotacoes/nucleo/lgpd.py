@@ -172,9 +172,63 @@ def anonimizar_texto(texto: Optional[str], nomes: Iterable[str] = (),
     return saida.strip()
 
 
+def cpf_valido(texto: str) -> bool:
+    """True se `texto` tem 11 dígitos com os dois dígitos verificadores de um CPF."""
+    d = [int(c) for c in texto if c.isdigit()]
+    if len(d) != 11 or len(set(d)) == 1:
+        return False
+    for i in (9, 10):
+        soma = sum(d[j] * (i + 1 - j) for j in range(i))
+        if d[i] != (soma * 10 % 11) % 10:
+            return False
+    return True
+
+
+def tem_cpf(texto: Optional[str]) -> bool:
+    """CPF no texto: com pontuação (123.456.789-09) ou 11 dígitos que formam um CPF válido."""
+    for m in _CPF.finditer(texto or ""):
+        achado = m.group(0)
+        if re.search(r"[.\-]", achado) or cpf_valido(achado):
+            return True
+    return False
+
+
+def detectar_dados_pessoais(texto: Optional[str], nomes: Iterable[str] = ()) -> list:
+    """Avisos para quem está digitando: o que no `texto` parece dado pessoal ("CPF", "e-mail",
+    "telefone", "número de documento", "data de nascimento", "nome de pessoa"). Só detecta;
+    não altera nada. Lista vazia = nada suspeito."""
+    resto = texto or ""
+    achados = []
+    if tem_cpf(resto):
+        achados.append("CPF")
+    resto = _CPF.sub(lambda m: " " if (re.search(r"[.\-]", m.group(0)) or cpf_valido(m.group(0)))
+                     else m.group(0), resto)
+    if _EMAIL.search(resto):
+        achados.append("e-mail")
+        resto = _EMAIL.sub(" ", resto)
+    if _NASCIMENTO.search(resto) or any(
+            _ano_provavel_de_nascimento(int(m.group(3)), date.today()) for m in _DATA.finditer(resto)):
+        achados.append("data de nascimento")
+    resto = _NASCIMENTO.sub(" ", resto)
+    if _TELEFONE.search(resto):
+        achados.append("telefone")
+        resto = _TELEFONE.sub(" ", resto)
+    if _NUMERO_LONGO.search(resto) or any(
+            sum(c.isdigit() for c in m.group(0)) >= 9 for m in _GRUPOS_NUMERICOS.finditer(resto)):
+        achados.append("número de documento")
+    palavras = palavras_de_nome(*nomes)
+    if (_NOME_APOS_TRATAMENTO.search(texto or "")
+            or _NOME_COMPOSTO.sub(_trocar_nome_composto, texto or "") != (texto or "")
+            or (palavras and _remover_palavras(texto or "", palavras, "#") != (texto or ""))):
+        achados.append("nome de pessoa")
+    return achados
+
+
 def descricao_anonimizada(descricao: Optional[str], nome: str = "", contato: str = "",
                           modo: str = MODO_LIMPAR) -> str:
     """Descrição que fica gravada no registro atendido (nunca vazia: o banco exige texto)."""
+    if not (descricao or "").strip():
+        return ""                      # nada foi escrito: nada a esconder
     if modo == MODO_APAGAR:
         return TEXTO_DESCRICAO_APAGADA
     limpa = anonimizar_texto(descricao, (nome, contato))

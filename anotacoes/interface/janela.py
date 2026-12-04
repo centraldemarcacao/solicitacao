@@ -56,7 +56,7 @@ from anotacoes.interface.widgets import (
     fonte,
     tornar_modal,
 )
-from anotacoes.nucleo import configuracao, inicializacao, registro_log
+from anotacoes.nucleo import configuracao, inicializacao, lgpd, registro_log
 from anotacoes.nucleo.database import (
     DIAS_LIXEIRA,
     MAX_DESCRICAO,
@@ -79,6 +79,7 @@ from anotacoes.nucleo.util import (
     data_curta,
     exibir_nome,
     formatar_data,
+    formatar_contato,
     formatar_lembrete,
     inicio_do_periodo,
     interpretar_data,
@@ -744,16 +745,17 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             text_color=T.TEXTO, anchor="w",
         ).pack(anchor="w")
         ctk.CTkLabel(
-            f, text="Os campos marcados com * são obrigatórios.",
+            f, text="Todos os campos são opcionais. Evite digitar CPF e outros dados pessoais.",
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w",
         ).pack(anchor="w", pady=(2, 16))
 
-        # Contato (obrigatório)
-        self._rotulo(f, "Contato *")
+        # Contato (máscara de telefone ao sair do campo; avisa se parecer CPF)
+        self._rotulo(f, "Contato")
         self.ent_contato = self._entrada(f, "Ex.: (84) 99999-0000")
         self.ent_contato.pack(fill="x", pady=(6, 0))
         self.err_contato = self._rotulo_erro(f)
         self._registrar_campo(self.ent_contato, self.err_contato)
+        self._ligar_contato(self.ent_contato)
 
         # Nome (e marcação de urgência na mesma linha do rótulo)
         linha_nome = ctk.CTkFrame(f, fg_color="transparent")
@@ -769,12 +771,15 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         # Descrição
         linha = ctk.CTkFrame(f, fg_color="transparent")
         linha.pack(fill="x")
-        self._rotulo(linha, "Descrição da solicitação *", lado="left")
+        self._rotulo(linha, "Descrição da solicitação", lado="left")
         self.lbl_contador = ctk.CTkLabel(
             linha, text=f"0 / {MAX_DESCRICAO}", font=fonte(12),
             text_color=T.TEXTO_SUAVE,
         )
         self.lbl_contador.pack(side="right")
+        self.lbl_aviso_desc = ctk.CTkLabel(linha, text="", font=fonte(12, "bold"),
+                                           text_color=T.AMBAR, anchor="e")
+        self.lbl_aviso_desc.pack(side="right", padx=(0, 12))
         self._frm_modelos = ctk.CTkFrame(f, fg_color="transparent")
         self._frm_modelos.pack(fill="x", pady=(6, 0))
         self._montar_modelos()
@@ -799,6 +804,8 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.txt_desc.pack(fill="both", expand=True, pady=(6, 0))
         self._registrar_campo(self.txt_desc, self.err_desc)
         self.txt_desc.bind("<KeyRelease>", lambda _e: self._atualizar_contador())
+        self.ent_nome.bind("<KeyRelease>", lambda _e: self._avisar_dados_pessoais(
+            self.txt_desc, self.ent_nome, self.ent_contato, self.lbl_aviso_desc), add="+")
         # Ordem do Tab: Contato > Nome > Descrição > Retornar em
         self._encadear_tab([self.ent_contato, self.ent_nome, self.txt_desc, self.ent_retorno])
 
@@ -1001,6 +1008,31 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             campo.configure(border_color=T.BORDA)
             self._rotulos_erro[campo].configure(text="")
 
+    def _ligar_contato(self, entrada) -> None:
+        """Ao sair do campo Contato: máscara de telefone e aviso se o texto parecer um CPF."""
+        def ao_sair(_evento=None):
+            texto = entrada.get().strip()
+            novo = formatar_contato(texto)
+            if novo != texto:
+                entrada.delete(0, "end")
+                entrada.insert(0, novo)
+            if lgpd.tem_cpf(novo):
+                self.toast.mostrar("O contato parece um CPF. Evite registrar CPF: use telefone, "
+                                   "ramal ou e-mail.", "aviso", 6000)
+        entrada.bind("<FocusOut>", ao_sair, add="+")
+
+    def _avisar_dados_pessoais(self, txt, ent_nome, ent_contato, rotulo) -> None:
+        """Aviso (sem bloquear) quando a descrição parece ter dado pessoal."""
+        achados = lgpd.detectar_dados_pessoais(
+            self._texto(txt), (self._texto(ent_nome), self._texto(ent_contato)))
+        if not achados:
+            rotulo.configure(text="")
+            return
+        quais = ", ".join(achados[:-1]) + (" e " if len(achados) > 1 else "") + achados[-1]
+        rotulo.configure(text=f"Atenção: possível {quais} na descrição. "
+                              + ("Será removido ao atender." if self.db.anonimizar
+                                 else "Evite digitar dados pessoais aqui."))
+
     def _atualizar_contador(self) -> None:
         tamanho = len(self._texto(self.txt_desc))
         self.lbl_contador.configure(
@@ -1008,6 +1040,8 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             text_color=T.VERMELHO if tamanho > MAX_DESCRICAO else T.TEXTO_SUAVE,
         )
         self._digitando(self.txt_desc)
+        self._avisar_dados_pessoais(self.txt_desc, self.ent_nome, self.ent_contato,
+                                    self.lbl_aviso_desc)
 
     def _atalho_salvar(self) -> None:
         if self.paginas[PAG_NOVO].winfo_ismapped():
@@ -1020,8 +1054,12 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         descricao = self._texto(self.txt_desc)
 
         self._limpar_todos_erros()
-        erros = validar_campos(nome, contato, descricao, exigir_contato=True)
+        erros = validar_campos(nome, contato, descricao)
         lembrete = None
+        if not (nome or contato or descricao):
+            self.toast.mostrar("Preencha ao menos um campo para salvar.", "aviso")
+            self.ent_contato.focus_set()
+            return
         try:
             lembrete = interpretar_data(self._texto(self.ent_retorno))
         except ValueError as exc:
@@ -1035,11 +1073,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
                     self._marcar_erro(campos[chave], erros[chave])
                     primeiro = primeiro or campos[chave]
             primeiro.focus_set()
-            self.toast.mostrar(
-                "Preencha os campos obrigatórios." if (not contato or not descricao)
-                else "Corrija os campos destacados.",
-                "erro",
-            )
+            self.toast.mostrar("Corrija os campos destacados.", "erro")
             return
 
         try:
@@ -1064,6 +1098,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.txt_desc.delete("1.0", "end")
         self._limpar_todos_erros()
         self._atualizar_contador()
+        self.lbl_aviso_desc.configure(text="")
 
     # --- Coluna lateral: resumo e últimos registros -------------------
     def _montar_lateral(self, lateral) -> None:

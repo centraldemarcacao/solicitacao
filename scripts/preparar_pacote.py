@@ -44,6 +44,7 @@ PARA O USUÁRIO
 PARA A TI
   * configuracao.exemplo.json: renomeie para configuracao.json e ajuste a pasta de rede.
   * certificados\\: coloque aqui o certificado da rede (.pem/.crt/.cer), se houver inspeção HTTPS.
+  * implantar_equipe.ps1: instalação silenciosa por GPO (veja docs\IMPLANTACAO_GPO.md).
   * Teste a conexão sem abrir a tela:  Anotacoes.exe --verificar-conexao
   * Guia completo: docs\\GUIA_EQUIPE.md e docs\\CONEXAO_SEGURA.md no projeto.
 
@@ -84,6 +85,9 @@ def montar(exe: str, saida: str, versao: str) -> str:
     escrever(os.path.join(saida, "versao.json"), json.dumps({"versao": versao}) + "\n")
     escrever(os.path.join(saida, "configuracao.exemplo.json"),
              json.dumps(EXEMPLO_CONFIG, indent=2, ensure_ascii=False) + "\n")
+    gpo = os.path.join(RAIZ, "scripts", "implantar_equipe.ps1")
+    if os.path.isfile(gpo):
+        shutil.copy2(gpo, os.path.join(saida, "implantar_equipe.ps1"))
     escrever(os.path.join(saida, "LEIA-ME.txt"), LEIA_ME.format(versao=versao))
     escrever(os.path.join(saida, "certificados", "LEIA-ME.txt"),
              "Coloque aqui os certificados da rede (.pem, .crt ou .cer).\n"

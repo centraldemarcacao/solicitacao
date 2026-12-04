@@ -19,7 +19,7 @@ class TestPacote(unittest.TestCase):
                 f.write(b"MZ falso")
             pacote = pp.montar(exe, os.path.join(t, "pacote"), "9.9.9")
             for n in ("Anotacoes.exe", "SHA256.txt", "versao.json", "configuracao.exemplo.json",
-                      "LEIA-ME.txt", os.path.join("certificados", "LEIA-ME.txt")):
+                      "LEIA-ME.txt", "implantar_equipe.ps1", os.path.join("certificados", "LEIA-ME.txt")):
                 self.assertTrue(os.path.isfile(os.path.join(pacote, n)), n)
             rede = os.path.join(t, "rede")
             os.makedirs(rede)

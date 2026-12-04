@@ -16,3 +16,7 @@ __pycache__/
 build/
 dist/
 *.spec
+
+# Certificados de assinatura (NUNCA no repositório)
+*.pfx
+*.p12
