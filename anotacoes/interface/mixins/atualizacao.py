@@ -4,8 +4,11 @@ atualizacao.py
 Parte da interface responsável pela atualização automática (veja anotacoes/atualizacao/updater.py).
 
 A consulta e o download rodam em segundo plano; a janela nunca trava.
-Falhas de rede na verificação automática são silenciosas (rede institucional
-pode bloquear o GitHub); na verificação manual, o motivo é mostrado.
+Origens (veja nucleo/configuracao.py): pasta de rede (sem internet nem certificado) e GitHub.
+Falhas na verificação automática são silenciosas e NUNCA impedem o uso do programa (rede
+institucional pode bloquear o GitHub ou ter o certificado vencido); a consulta se repete a
+cada poucas horas, então volta a funcionar sozinha quando a TI corrige a rede. Na verificação
+manual, o motivo é mostrado.
 """
 
 import logging
@@ -18,10 +21,18 @@ import customtkinter as ctk
 
 from anotacoes import theme as T
 from anotacoes.atualizacao import updater
-from anotacoes.nucleo import instancia
+from anotacoes.nucleo import configuracao, instancia
+from anotacoes.nucleo.configuracao import origens_de_atualizacao
 from anotacoes.interface.widgets import DialogoConfirmacao, centralizar, fonte, tornar_modal
 
 log = logging.getLogger(__name__)
+
+INTERVALO_VERIFICACAO_MS = 6 * 60 * 60 * 1000     # reconsulta a cada 6 horas com o programa aberto
+
+
+def atualizacao_configurada() -> bool:
+    o = origens_de_atualizacao()
+    return bool(o["pasta"] or (o["github"] and o["repositorio"]))
 
 
 class AtualizacaoMixin:
@@ -37,15 +48,24 @@ class AtualizacaoMixin:
             log.warning("Falha ignorada em _iniciar_atualizacao()", exc_info=True)
         if updater.ficou_pendente():
             self.after(2500, lambda: self.toast.mostrar(
-                "A última atualização não foi aplicada. Baixe o .exe em Releases e copie por "
+                "A última atualização não foi aplicada. Peça à TI para copiar o novo .exe por "
                 "cima do atual (veja atualizacao.log).", "aviso", 12000))
-        if T.REPOSITORIO_GITHUB:
+        if atualizacao_configurada() and configuracao.booleano("atualizacao_automatica", True):
             self.after(4000, lambda: self._verificar_atualizacao(manual=False))
+            self.after(INTERVALO_VERIFICACAO_MS, self._reverificar_periodicamente)
+
+    def _reverificar_periodicamente(self) -> None:
+        """Nova consulta silenciosa de tempos em tempos (a rede/certificado pode ter sido
+        consertado desde a última falha)."""
+        try:
+            self._verificar_atualizacao(manual=False)
+        finally:
+            self.after(INTERVALO_VERIFICACAO_MS, self._reverificar_periodicamente)
 
     # --- Verificação ----------------------------------------------------
     def verificar_atualizacao_manual(self) -> None:
-        if not T.REPOSITORIO_GITHUB:
-            self.toast.mostrar("Atualização automática não configurada (anotacoes/theme.py).", "aviso", 6000)
+        if not atualizacao_configurada():
+            self.toast.mostrar("Atualização não configurada (veja configuracao.json).", "aviso", 6000)
             return
         self.toast.mostrar("Verificando atualizações...", "aviso", 2500)
         self._verificar_atualizacao(manual=True)
@@ -57,7 +77,9 @@ class AtualizacaoMixin:
 
         def tarefa():
             try:
-                self._fila_atualizacao.put(("info", manual, updater.buscar_ultima(T.REPOSITORIO_GITHUB)))
+                o = origens_de_atualizacao()
+                self._fila_atualizacao.put(("info", manual, updater.buscar_atualizacao(
+                    o["pasta"], o["repositorio"], o["github"])))
             except Exception as exc:
                 self._fila_atualizacao.put(("erro", manual, str(exc)))
 

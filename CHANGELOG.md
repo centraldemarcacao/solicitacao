@@ -3,6 +3,16 @@
 Formato: versão mais recente primeiro. As versões são publicadas em **Releases**
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
+## 3.0.0 — LGPD, sem nuvem e pronto para a equipe
+* **Anonimização (LGPD)** ao marcar como *Atendida*: nome vira "Paciente anonimizado", contato é apagado e a descrição é
+  limpa (CPF, telefones, e-mails, números, nascimentos, nomes) ou apagada (modo escolhido em Configurações > Segurança).
+  Irreversível: sem Desfazer, sem edição, `secure_delete` + VACUUM, backups higienizados, gatilhos no banco e verificação ao abrir.
+* **Supabase removido**: nenhum dado sai do computador. Bancos antigos são migrados sozinhos; painel de administração, contas e nuvem saíram.
+* **Conexão segura mais resistente**: atualização por **pasta de rede** (sem internet/certificado), pasta de certificados lida a cada
+  conexão, certificados de reserva (`certifi`), aviso de validade (30 dias), nova checagem a cada 6 h e `Anotacoes.exe --verificar-conexao`.
+* **Equipe**: `configuracao.json` opcional, `scripts/preparar_pacote.py` (pacote e publicação na rede), instalador com pasta `certificados`,
+  `versao.json` na Release e guias em `docs/` (`GUIA_EQUIPE`, `LGPD`, `CONEXAO_SEGURA`).
+
 ## 2.13.0 — Mais segurança contra perda de dados e publicação mais segura
 * **Prazos de retorno configuráveis**: os atalhos do campo "Retornar em" agora são Amanhã, 3 dias e 7 dias (padrão) e
   você escolhe os seus (até 4, de 1 a 365 dias) no lápis ao lado de "Limpar", no formulário e na edição.

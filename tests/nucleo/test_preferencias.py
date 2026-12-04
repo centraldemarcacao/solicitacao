@@ -100,11 +100,20 @@ class TestModelos(unittest.TestCase):
             self.assertTrue(q.primeiro_uso_concluido)
 
     def test_assistente_so_em_instalacao_nova(self):
-        self.assertTrue(preferencias.deve_mostrar_primeiro_uso(False, 0, False, False))
-        self.assertFalse(preferencias.deve_mostrar_primeiro_uso(True, 0, False, False))
-        self.assertFalse(preferencias.deve_mostrar_primeiro_uso(False, 3, False, False))
-        self.assertFalse(preferencias.deve_mostrar_primeiro_uso(False, 0, True, False))
-        self.assertFalse(preferencias.deve_mostrar_primeiro_uso(False, 0, False, True))
+        self.assertTrue(preferencias.deve_mostrar_primeiro_uso(False, 0, False))
+        self.assertFalse(preferencias.deve_mostrar_primeiro_uso(True, 0, False))
+        self.assertFalse(preferencias.deve_mostrar_primeiro_uso(False, 3, False))
+        self.assertFalse(preferencias.deve_mostrar_primeiro_uso(False, 0, True))
+
+    def test_modo_da_descricao_lgpd(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = preferencias.Preferencias(os.path.join(t, "p.json"))
+            self.assertEqual(p.lgpd_modo_descricao, "limpar")
+            p.lgpd_modo_descricao = "apagar"
+            self.assertTrue(p.salvar())
+            self.assertEqual(preferencias.Preferencias(os.path.join(t, "p.json")).lgpd_modo_descricao, "apagar")
+            p.dados["lgpd_modo_descricao"] = "lixo"
+            self.assertEqual(p.lgpd_modo_descricao, "limpar")
 
 
 def em(h, m, s=0, dia=11):

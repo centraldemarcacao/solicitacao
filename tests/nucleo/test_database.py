@@ -282,8 +282,10 @@ class TestDatabase(unittest.TestCase):
         conn.commit(); conn.close()
         db = Database(antigo)
         regs = db.listar()
-        self.assertEqual(len(regs), 1)                          # dado antigo preservado
-        self.assertEqual((regs[0][2], regs[0][5]), ("Maria Antiga", STATUS_ATENDIDA))
+        self.assertEqual(len(regs), 1)                          # o registro antigo foi preservado
+        # ...mas, estando atendido, perdeu os dados do paciente (LGPD)
+        self.assertEqual((regs[0][2], regs[0][3], regs[0][5]),
+                         ("Paciente anonimizado", "", STATUS_ATENDIDA))
         self.assertTrue(db.excluir(regs[0][0]))                 # funções novas funcionam
         self.assertEqual(db.contar_lixeira(), 1)
         Database(antigo)                                        # reabrir não quebra

@@ -1,7 +1,7 @@
 """
 diagnostico.py
 --------------
-Informações do programa e testes de conexão (GitHub e Supabase), com mensagens que
+Informações do programa e testes de conexão (atualizações), com mensagens que
 dizem O QUE fazer. Sem interface (veja interface/mixins/configuracoes.py).
 
 Nada daqui envia ou mostra dados de pacientes.
@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from anotacoes.atualizacao import updater
-from anotacoes.nucleo.certificados import MENSAGEM_CERTIFICADO, contexto_ssl, erro_de_certificado
+from anotacoes.nucleo import certificados
+from anotacoes.nucleo.certificados import MENSAGEM_CERTIFICADO, erro_de_certificado
 
 OK, AVISO, ERRO, PULADO = "ok", "aviso", "erro", "pulado"
 
@@ -66,25 +67,53 @@ def testar_github(repositorio: str, timeout: float = 8) -> Resultado:
     return Resultado(nome, OK, f"Conectado. Última versão publicada: {info.versao}.", ms)
 
 
-def testar_supabase(url: Optional[str], chave: Optional[str], timeout: float = 8) -> Resultado:
-    nome = "Supabase (nuvem)"
-    if not url or not chave:
-        return Resultado(nome, PULADO, "Nuvem não configurada (é opcional).")
+def testar_certificados(dias_aviso: int = certificados.DIAS_AVISO_VALIDADE) -> Resultado:
+    """Validade dos certificados da rede instalados (pasta `certificados` e ca-extra.pem)."""
+    nome = "Certificados da rede"
+    itens = certificados.validade_dos_certificados()
+    if not itens:
+        return Resultado(nome, PULADO, "Nenhum certificado extra instalado (normal se a rede "
+                                       "não inspeciona a conexão segura).")
+    vencidos = [i for i in itens if i[2] < 0]
+    if vencidos:
+        quais = ", ".join(sorted({i[0] for i in vencidos}))
+        return Resultado(nome, ERRO, f"{len(vencidos)} certificado(s) VENCIDO(S) ({quais}). "
+                                     "Peça à TI o certificado novo e coloque-o na pasta "
+                                     "\"certificados\". O programa segue funcionando; só a "
+                                     "atualização pela internet fica prejudicada.")
+    proximo = min(itens, key=lambda i: i[2])
+    if proximo[2] <= dias_aviso:
+        return Resultado(nome, AVISO, f"O certificado de \"{proximo[0]}\" vence em "
+                                      f"{proximo[2]} dia(s). Avise a TI para renová-lo.")
+    return Resultado(nome, OK, f"{len(itens)} certificado(s) válido(s); o primeiro a vencer "
+                               f"daqui a {proximo[2]} dias.")
+
+
+def testar_pasta_atualizacao(pasta: str) -> Resultado:
+    """A pasta de rede de atualização está acessível e tem uma versão publicada?"""
+    nome = "Pasta de atualização (rede)"
+    if not pasta:
+        return Resultado(nome, PULADO, "Não configurada (opcional: chave pasta_atualizacao em "
+                                       "configuracao.json).")
     inicio = time.monotonic()
-    pedido = urllib.request.Request(url.rstrip("/") + "/auth/v1/health", headers={
-        "apikey": chave, "User-Agent": "AnotacoesHospitalares"})
     try:
-        with urllib.request.urlopen(pedido, timeout=timeout, context=contexto_ssl()):
-            pass
-    except urllib.error.HTTPError as exc:
-        ms = int((time.monotonic() - inicio) * 1000)
-        if exc.code in (401, 403):
-            return Resultado(nome, AVISO, "O servidor respondeu, mas recusou a chave. "
-                             "Confira a chave na aba Nuvem (em Configurações).", ms)
-        return Resultado(nome, ERRO, f"O servidor respondeu com erro {exc.code}.", ms)
-    except Exception as exc:
-        return Resultado(nome, ERRO, _explicar_falha(exc), int((time.monotonic() - inicio) * 1000))
-    return Resultado(nome, OK, "Conectado.", int((time.monotonic() - inicio) * 1000))
+        info = updater.buscar_na_pasta(pasta)
+    except updater.ErroAtualizacao as exc:
+        return Resultado(nome, ERRO, str(exc), int((time.monotonic() - inicio) * 1000))
+    ms = int((time.monotonic() - inicio) * 1000)
+    if info is None:
+        return Resultado(nome, AVISO, "Pasta acessível, mas sem versão completa "
+                                      "(precisa de versao.json, Anotacoes.exe e SHA256.txt).", ms)
+    return Resultado(nome, OK, f"Acessível. Versão publicada: {info.versao}.", ms)
+
+
+def verificar_tudo(repositorio: str, pasta_atualizacao: str = "", usar_github: bool = True,
+                   timeout: float = 8) -> List[Resultado]:
+    """Todos os testes de conexão (usado pela tela e por `Anotacoes.exe --verificar-conexao`)."""
+    resultados = [testar_pasta_atualizacao(pasta_atualizacao), testar_certificados()]
+    if usar_github and repositorio:
+        resultados.append(testar_github(repositorio, timeout))
+    return resultados
 
 
 def ultima_linha(caminho: str) -> Optional[str]:

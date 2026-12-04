@@ -300,6 +300,7 @@ class BloqueioMixin:
         if self.seguranca.criptografar_backups:
             self.db.backup_segredo = segredo          # só na memória
             try:
+                self.db.sanitizar_backups()           # LGPD: agora dá para abrir os .dbx
                 self.db.backup_automatico()           # o de abertura foi adiado
             except Exception:
                 log.warning("Falha ignorada em _desbloquear()", exc_info=True)

@@ -294,10 +294,6 @@ def check(cond, msg):
 
 from anotacoes import theme as _T0
 perfil_nome_padrao = _T0.NOME_PADRAO
-# A simulação cobre o formulário completo da Nuvem (endereço + chave): ignora o projeto fixo
-# de anotacoes/nuvem/projeto.py, que já vem preenchido no repositório.
-from anotacoes.nuvem import projeto as _projeto_sem_fixo
-_projeto_sem_fixo.projeto_fixo = lambda *a, **k: None
 app = gui.App()
 check(not mb.erros, "aplicativo abre sem erros (todos os widgets aceitos pela API)")
 check(app.paginas["novo"].mapped and not app.paginas["historico"].mapped, "página inicial = Novo registro")
@@ -394,10 +390,10 @@ ids = list(app.tabela.tree.get_children())
 app.tabela.tree.selection_set(ids[:2])
 app.alterar_status("Atendida")
 check(app.cartao_aten._valor.cget("text") == "2" and app.cartao_pend._valor.cget("text") == "1", "2 registros marcados como atendidos")
-check("2 registros marcados como atendidos" in app.toast._rotulo.cget("text"), "mensagem no plural correto")
+check("2 registros atendidos e anonimizados" in app.toast._rotulo.cget("text"), "mensagem no plural correto")
 app.tabela.tree.selection_set(ids[:1])
 app.alterar_status("Pendente")
-check("Registro marcado como pendente" in app.toast._rotulo.cget("text"), "mensagem no singular correto")
+check("marcado como pendente" in app.toast._rotulo.cget("text"), "mensagem no singular correto")
 
 # Detalhes
 app.tabela.tree.selection_set(ids[:1])
@@ -756,8 +752,15 @@ app.mostrar_atalhos(); check(True, "F1: janela de atalhos abre")
 app.mostrar_pagina("historico")
 rid = u[0]
 tr.selection_set(str(rid)); app.tabela._selecionou()
+_antes = app.db.obter(rid)
 app.alterar_status("Atendida"); check(app.db.obter(rid)[5] == "Atendida", "status alterado")
-app._atalho_desfazer(); check(app.db.obter(rid)[5] == "Pendente", "Ctrl+Z desfaz mudança de status")
+check(app.db.obter(rid)[2] == "Paciente anonimizado" and app.db.obter(rid)[3] == "", "Atendida anonimiza nome e contato")
+app._atalho_desfazer(); check(app.db.obter(rid)[5] == "Atendida" and app.db.obter(rid)[2] == "Paciente anonimizado",
+                               "Ctrl+Z NÃO desfaz a anonimização")
+app.editar_registro(rid); check("anonimizado" in app.toast._rotulo.cget("text"), "registro atendido não abre para edição")
+app.alterar_status("Pendente"); check(app.db.obter(rid)[5] == "Pendente", "reabrir como pendente")
+app.db.atualizar(rid, _antes[2], _antes[3], _antes[4], lembrete=_antes[6], prioridade=_antes[7])   # volta ao estado do teste
+app.atualizar_tudo()
 tr.selection_set(str(rid)); app.tabela._selecionou(); RESP["v"] = True
 app.excluir_selecionados(); check(app.db.obter(rid) is None, "excluído")
 app._atalho_desfazer(); check(app.db.obter(rid) is not None, "Ctrl+Z desfaz exclusão (volta da lixeira)")
@@ -864,134 +867,14 @@ check(len(bk) >= 1, "backup aparece na tabela")
 app.tabela_backup.tree.selection_set(bk[0]); app.restaurar_backup_selecionado()
 check(True, "restaurar backup executa sem erro")
 
-# --- Nuvem (Supabase) ---
-from anotacoes.interface.mixins import nuvem as nuvem_gui
-from anotacoes.nuvem import projeto as _projeto_mod
-from anotacoes.nuvem import cliente as _nuvem
+# --- utilidades comuns às seções seguintes ---
 import time as _time
-from anotacoes.nuvem.sincronizacao import Resultado
-gui_nuvem = nuvem_gui
-app.mostrar_pagina("nuvem")
-check(app.paginas["config"].mapped and app._aba_nuvem.mapped, "Nuvem abre como aba de Configurações")
-check(app.lbl_nuvem_estado.cget("text") == "Não conectado", "nuvem: começa não conectada")
-check(app._grp_nuvem_entrar.mapped and not app._grp_nuvem_conectado.mapped, "nuvem: mostra o formulário")
-check(app.ent_nuvem_senha._cfg.get("show") == "•", "nuvem: senha mascarada")
-check("nuvem" not in app.nav and "backup" not in app.nav and "nuvem" not in app.paginas, "nuvem/backup: sem item próprio no menu")
 copiado = []
 app.clipboard_clear = lambda: copiado.clear()
 app.clipboard_append = lambda t: copiado.append(t)
-app.copiar_sql_nuvem()
-check(copiado and "row level security" in copiado[0], "nuvem: SQL copiado para a área de transferência")
-
-def esperar_fila():
-    for _ in range(200):
-        if not app._sync_fila.empty():
-            app._sondar_sync(); return True
-        _time.sleep(0.01)
-    return False
-
-# validações do formulário
-check(app.ent_nuvem_url.get() == _projeto_mod.URL_PROJETO, "nuvem: endereço do projeto já vem preenchido")
-app.ent_nuvem_url.delete(0, "end")
-app.conectar_nuvem()
-check("endereço" in app.toast._rotulo.cget("text").lower(), "nuvem: exige o endereço do projeto")
-app.ent_nuvem_url.insert(0, "https://abc.supabase.co")
-app.ent_nuvem_chave.insert(0, "sb_secret_" + "z" * 30)
-app.ent_nuvem_email.insert(0, "eu@x.com")
-app.conectar_nuvem()
-check("SECRETA" in app.toast._rotulo.cget("text"), "nuvem: recusa chave secreta")
-app.ent_nuvem_chave.delete(0, "end"); app.ent_nuvem_chave.insert(0, "sb_publishable_" + "z" * 30)
-app.conectar_nuvem()
-check("senha" in app.toast._rotulo.cget("text").lower(), "nuvem: exige a senha")
-
-# conexão com falha
-class _Falso:
-    falhar = None
-    def __init__(self, url, chave, refresh_token=None, ao_renovar=None, timeout=20):
-        self.refresh_token = "rt-1"
-    def entrar(self, email, senha):
-        if _Falso.falhar: raise _nuvem.NuvemErro(_Falso.falhar)
-nuvem_gui.ClienteSupabase = _Falso
-chamadas = []
-nuvem_gui.testar_conexao = lambda c: chamadas.append("teste")
-nuvem_gui.sincronizar = lambda db, c: (chamadas.append("sync"), Resultado(enviados=3, recebidos=1))[1]
-app.ent_nuvem_senha.insert(0, "segredo")
-_Falso.falhar = "E-mail ou senha incorretos."
-app.conectar_nuvem()
-check(esperar_fila(), "nuvem: tentativa de conexão responde")
-check("incorretos" in app.toast._rotulo.cget("text"), "nuvem: mostra o motivo da falha")
-check(not app.nuvem_conectada() and not app._sync_rodando, "nuvem: falha não conecta e libera o botão")
-check(app.lbl_nuvem_estado.cget("text") == "Não foi possível conectar", "nuvem: estado de falha")
-
-# conexão bem-sucedida: conecta e já sincroniza
-_Falso.falhar = None
-app.conectar_nuvem()
-check(esperar_fila(), "nuvem: conexão responde")
-check(app.nuvem_conectada(), "nuvem: conectada")
-check(app._nuvem_cfg.get("refresh_token") == "rt-1" and "senha" not in str(app._nuvem_cfg.dados).lower(), "nuvem: guarda só o refresh token (sem senha)")
-check(app.ent_nuvem_senha.get() == "", "nuvem: campo da senha é limpo")
-check(esperar_fila(), "nuvem: primeira sincronização termina")
-check(chamadas == ["teste", "sync"], "nuvem: testa a conexão e sincroniza")
-check(app.lbl_nuvem_estado.cget("text") == "Conectado", "nuvem: estado conectado")
-check(app._grp_nuvem_conectado.mapped and not app._grp_nuvem_entrar.mapped, "nuvem: mostra os botões de conectado")
-check("Enviados" not in app.toast._rotulo.cget("text") and "enviados" in app.toast._rotulo.cget("text"), "nuvem: resume o que foi enviado")
-check(app._nuvem_cfg.get("ultimo_sync"), "nuvem: grava a data da última sincronização")
-
-# sincronização automática (ciclo): sem pendências e sem prazo, nada acontece
-chamadas.clear(); app._sync_ultimo_ok = _time.time()
-app.db.sync_confirmar_envio([(r["uuid"], r["atualizado_em"]) for r in app.db.sync_pendentes()])
-app.db.sync_confirmar_remocoes(app.db.sync_remocoes())
-app._ciclo_nuvem(); check(not app._sync_rodando and not chamadas, "nuvem: ciclo não sincroniza sem necessidade")
-rid_n = app.db.inserir("Pendente da nuvem", "", "x")
-app._ciclo_nuvem(); check(esperar_fila() and chamadas == ["sync"], "nuvem: ciclo envia alterações pendentes")
-
-# recebeu novidades: atualiza as telas
-atualizou = []; orig_tudo = app.atualizar_tudo; app.atualizar_tudo = lambda: atualizou.append(1)
-nuvem_gui.sincronizar = lambda db, c: Resultado(recebidos=2, removidos=1)
-app.sincronizar_nuvem(manual=True); esperar_fila()
-check(atualizou, "nuvem: novidades recebidas atualizam as telas")
-app.atualizar_tudo = orig_tudo
-
-# erro de rede: silencioso no automático, visível no manual; status persiste
-def _erro(db, c): raise _nuvem.NuvemErro("Sem conexão com o Supabase.")
-nuvem_gui.sincronizar = _erro
-app.toast._rotulo.configure(text="")
-app.sincronizar_nuvem(manual=False); esperar_fila()
-check(app.toast._rotulo.cget("text") == "", "nuvem: erro de rede automático é silencioso")
-check(app.lbl_nuvem_estado.cget("text") == "Conectado, com um problema" and "Sem conexão" in app.lbl_nuvem_detalhe.cget("text"), "nuvem: problema aparece na página")
-app.sincronizar_nuvem(manual=True); esperar_fila()
-check("Sem conexão" in app.toast._rotulo.cget("text"), "nuvem: erro de rede manual é mostrado")
-chamadas.clear()
-app._sync_ultima_tentativa = _time.time()
-app._ciclo_nuvem(); check(not app._sync_rodando, "nuvem: após falha, não repete a cada ciclo")
-app._sync_ultima_tentativa = _time.time() - 400
-nuvem_gui.sincronizar = lambda db, c: (chamadas.append("sync"), Resultado())[1]
-app._ciclo_nuvem(); check(esperar_fila() and chamadas == ["sync"], "nuvem: depois do intervalo, tenta de novo")
-check(app.lbl_nuvem_estado.cget("text") == "Conectado", "nuvem: recuperou depois da falha")
-
-# sessão expirada exige novo login
-def _expirou(db, c): raise _nuvem.NuvemErro("A sessão expirou.", precisa_login=True)
-nuvem_gui.sincronizar = _expirou
-app.sincronizar_nuvem(manual=False); esperar_fila()
-check(not app.nuvem_conectada(), "nuvem: sessão expirada volta ao formulário")
-check("expirou" in app.toast._rotulo.cget("text"), "nuvem: avisa que a sessão expirou")
-
-# desconectar
-app._nuvem_cfg.definir(refresh_token="rt-2"); app._sync_erro = ""
-RESP["v"] = False; app.desconectar_nuvem()
-check(app.nuvem_conectada(), "nuvem: cancelar o diálogo mantém conectado")
-RESP["v"] = True; app.desconectar_nuvem()
-check(not app.nuvem_conectada() and app.db.sync_contar_pendentes() >= 1, "nuvem: desconectar esquece a sessão e marca tudo como pendente")
-
-# ao fechar: tenta enviar o que falta, sem travar
-nuvem_gui.sincronizar = lambda db, c: chamadas.append("fechar")
-app._nuvem_cfg.definir(refresh_token="rt-3"); chamadas.clear()
-app._sincronizar_ao_fechar(); check(chamadas == ["fechar"], "nuvem: ao fechar, envia o que está pendente")
-nuvem_gui.sincronizar = lambda db, c: (_ for _ in ()).throw(RuntimeError("rede"))
-app._sincronizar_ao_fechar(); check(True, "nuvem: falha ao fechar não impede o programa de fechar")
-app._nuvem_cfg.definir(refresh_token=None)
-app.mostrar_pagina("novo")
-
+check("nuvem" not in app.nav and "backup" not in app.nav and "nuvem" not in app.paginas,
+      "sem nuvem: menu e páginas não têm item de nuvem")
+check(app._abas_config.keys() == {"Segurança", "Backup", "Diagnóstico"}, "Configurações: sem aba Nuvem")
 
 # --- Identidade personalizável ---
 from anotacoes.interface.mixins import identidade as identidade_gui
@@ -1311,14 +1194,13 @@ app.atualizar_config(); check(app.btn_pin_ativar.mapped and not app.grp_pin_opco
 # diagnóstico: teste de conexão em segundo plano
 chamadas = []
 _diag.testar_github = lambda repo, timeout=8: (chamadas.append(repo), _diag.Resultado("GitHub (atualizações)", _diag.OK, "Conectado.", 120))[1]
-_diag.testar_supabase = lambda url, chave, timeout=8: _diag.Resultado("Supabase (nuvem)", _diag.PULADO, "Nuvem não configurada (é opcional).")
 app.testar_conexoes()
 check(app._diag_rodando and str(app.btn_testar.cget("state")) == "disabled", "testar conexão: botão desabilitado enquanto roda")
 for _ in range(100):
     app._sondar_diagnostico()
     if not app._diag_rodando: break
     _time.sleep(0.02)
-check(not app._diag_rodando and app.btn_testar.cget("state") == "normal" and len(app.quadro_testes.kids) == 2 and chamadas, "testar conexão: dois resultados mostrados e botão liberado")
+check(not app._diag_rodando and app.btn_testar.cget("state") == "normal" and len(app.quadro_testes.kids) == 3 and chamadas, "testar conexão: pasta, certificados e GitHub mostrados e botão liberado")
 _diag.testar_github = lambda repo, timeout=8: (_ for _ in ()).throw(RuntimeError("falha inesperada"))
 app.testar_conexoes()
 for _ in range(100):
@@ -1486,12 +1368,11 @@ sys.modules["tkinter.filedialog"].CAMINHO["abrir"] = ""
 from anotacoes.interface.mixins import primeiro_uso as pu_gui
 escolhas = []
 dlg = pu_gui.DialogoBoasVindas(app, tmp, escolhas.append)
-dlg._escolher("nuvem"); dlg._escolher("zero")
-check(escolhas == ["nuvem"], "assistente: a escolha vale uma vez só")
+dlg._escolher("zero"); dlg._escolher("backup")
+check(escolhas == ["zero"], "assistente: a escolha vale uma vez só")
 app.prefs.primeiro_uso_concluido = False
-app._ao_escolher_inicio("nuvem")
-check(app._aba_nuvem.mapped and app.prefs.primeiro_uso_concluido, "assistente: 'já uso em outro computador' abre a Nuvem e conclui")
 app._ao_escolher_inicio("zero")
+check(app.prefs.primeiro_uso_concluido, "assistente: 'começar do zero' conclui")
 check(app.paginas["novo"].mapped, "assistente: 'começar do zero' abre o Novo registro")
 sys.modules["tkinter.filedialog"].CAMINHO["abrir"] = externo
 app._ao_escolher_inicio("backup")
@@ -1506,89 +1387,13 @@ app._atualizar_relogio()
 check(app.lbl_hora.cget("text") != "--:--", "relógio atualiza")
 app._erro_inesperado(ValueError, ValueError("teste"), None)
 check(os.path.exists(os.path.join(tmp, "erros.log")), "erro inesperado gravado em erros.log")
-# Projeto fixo (nuvem/projeto.py): a página mostra só e-mail e senha
-_orig_fixo = _projeto_mod.projeto_fixo
-_projeto_mod.projeto_fixo = lambda *a, **k: ("https://abc.supabase.co", "sb_publishable_" + "A" * 24)
-app2 = gui.App()
-check(app2.ent_nuvem_url is None and app2.ent_nuvem_chave is None, "projeto fixo: sem campos de endereço e chave")
-check(app2.ent_nuvem_email is not None and app2.ent_nuvem_senha is not None, "projeto fixo: e-mail e senha visíveis")
-app2.ent_nuvem_email.delete(0, "end"); app2.ent_nuvem_email.insert(0, "maria@solicitacao.local")
-app2.ent_nuvem_senha.insert(0, "segredo123")
-usados = {}
-class _Falso:
-    refresh_token = "r"
-    def __init__(self, url, chave, *a, **k): usados["url"], usados["chave"] = url, chave
-    def entrar(self, e, s): usados["email"] = e
-_orig_cli, nuvem_gui.ClienteSupabase = nuvem_gui.ClienteSupabase, _Falso
-_orig_tc, nuvem_gui.testar_conexao = nuvem_gui.testar_conexao, lambda c: None
-app2.conectar_nuvem()
-for _ in range(200):
-    if not app2._sync_fila.empty(): break
-    _time.sleep(0.01)
-check(usados.get("url") == "https://abc.supabase.co" and usados.get("email") == "maria@solicitacao.local",
-      "projeto fixo: conecta com o endereço do arquivo e o e-mail digitado")
-nuvem_gui.ClienteSupabase, nuvem_gui.testar_conexao = _orig_cli, _orig_tc
-# "Criar conta": desligado por padrão; ligado só por projeto.PERMITIR_CADASTRO
-check(_projeto_mod.PERMITIR_CADASTRO is False and app2.btn_nuvem_criar is None,
-      "criar conta: botão desligado por padrão")
-_projeto_mod.PERMITIR_CADASTRO = True
-_projeto_mod.projeto_fixo = lambda *a, **k: ("https://abc.supabase.co", "sb_publishable_" + "A" * 24)
-app3 = gui.App()
-check(app3.btn_nuvem_criar is not None and app3.btn_nuvem_criar.cget("text") == "Criar conta",
-      "criar conta: botão aparece quando liberado no projeto.py")
-eventos = {}
-class _FalsoCadastro:
-    resultado = "conectado"; erro = None
-    refresh_token = "r-novo"
-    def __init__(self, url, chave, *a, **k): pass
-    def cadastrar(self, e, s):
-        eventos["cadastro"] = (e, s)
-        if _FalsoCadastro.erro: raise _nuvem.NuvemErro(_FalsoCadastro.erro)
-        return _FalsoCadastro.resultado
-_orig_cli2, _orig_tc2, _orig_sinc2 = nuvem_gui.ClienteSupabase, nuvem_gui.testar_conexao, nuvem_gui.sincronizar
-nuvem_gui.ClienteSupabase = _FalsoCadastro
-nuvem_gui.testar_conexao = lambda c: None
-def esperar(a):
-    for _ in range(200):
-        if not a._sync_fila.empty():
-            a._sondar_sync(); return True
-        _time.sleep(0.01)
-    return False
-app3.ent_nuvem_email.delete(0, "end"); app3.ent_nuvem_email.insert(0, "nova@solicitacao.local")
-app3.ent_nuvem_senha.delete(0, "end"); app3.ent_nuvem_senha.insert(0, "curta")
-app3.criar_conta_nuvem()
-check("cadastro" not in eventos and "pelo menos 8" in app3.toast._rotulo.cget("text"),
-      "criar conta: senha curta é recusada sem chamar a rede")
-app3.ent_nuvem_senha.delete(0, "end"); app3.ent_nuvem_senha.insert(0, "SenhaForte123")
-RESP["v"] = False
-app3.criar_conta_nuvem()
-check("cadastro" not in eventos and not app3._sync_rodando, "criar conta: cancelar na confirmação não cadastra")
-RESP["v"] = True
-_FalsoCadastro.erro = "O cadastro de novas contas está desativado neste projeto. Peça ao administrador."
-app3.criar_conta_nuvem()
-check(esperar(app3) and "desativado" in app3.toast._rotulo.cget("text") and not app3.nuvem_conectada(),
-      "criar conta: cadastro fechado no Supabase mostra o motivo e não conecta")
-_FalsoCadastro.erro = None; _FalsoCadastro.resultado = "confirmar_email"
-app3.criar_conta_nuvem()
-check(esperar(app3) and "Confirme o e-mail" in app3.toast._rotulo.cget("text") and not app3.nuvem_conectada(),
-      "criar conta: exigindo confirmação de e-mail, avisa e não conecta")
-_FalsoCadastro.resultado = "conectado"
-nuvem_gui.sincronizar = lambda db, c: Resultado(enviados=0, recebidos=0)
-app3.criar_conta_nuvem()
-check(esperar(app3) and eventos["cadastro"] == ("nova@solicitacao.local", "SenhaForte123")
-      and app3._nuvem_cfg.get("email") == "nova@solicitacao.local",
-      "criar conta: conta criada já conecta e guarda o e-mail (a senha não é guardada)")
-nuvem_gui.ClienteSupabase, nuvem_gui.testar_conexao, nuvem_gui.sincronizar = _orig_cli2, _orig_tc2, _orig_sinc2
-RESP["v"] = True
-_projeto_mod.PERMITIR_CADASTRO = False
-
-# --- Importar certificado da rede: acumula (GitHub + Supabase) ----------------------------
+# --- Importar certificado da rede: acumula ----------------------------
 import tempfile as _tf, os as _os
 _cert_a = _os.path.join(_tf.mkdtemp(), "a.pem")
 _cert_b = _os.path.join(_tf.mkdtemp(), "b.cer")
 from tests.nucleo.test_certificados import SECTIGO_E46, _raiz_de_teste
 open(_cert_a, "w", newline="").write(SECTIGO_E46)
-open(_cert_b, "wb").write(_raiz_de_teste("Raiz do Supabase"))
+open(_cert_b, "wb").write(_raiz_de_teste("Raiz de teste B"))
 _fd = sys.modules["tkinter.filedialog"]
 _pasta_ca = _os.path.dirname(app.db.caminho)
 for _extra in (_os.path.join(_pasta_ca, "ca-extra.pem"),):
@@ -1606,142 +1411,44 @@ _os.remove(_os.path.join(_pasta_ca, "ca-extra.pem"))
 app.mostrar_pagina("novo")
 
 # ----------------------------------------------------------------------
-# Painel de controle (usuário x administrador)
+# Painel de controle (números locais)
 # ----------------------------------------------------------------------
-from anotacoes.interface.mixins import painel as painel_gui
-from anotacoes.nuvem.cliente import NuvemErro as _NuvemErro
-
-app._nuvem_cfg.definir(url="https://abc.supabase.co", chave="sb_publishable_" + "p" * 30,
-                       refresh_token=None, email="eu@x.com")
 app.mostrar_pagina("painel")
 check(app.paginas["painel"].mapped and "painel" in app.nav, "painel: página abre e tem item no menu")
-check(app.abas_painel._cfg.get("values") == [painel_gui.ABA_MEU],
-      "painel: sem conexão só existe 'Meu painel' (sem aba de administração)")
-check("computador" in app.pil_painel_papel._rotulo.cget("text").lower(),
-      "painel: sem nuvem mostra 'Somente neste computador'")
+check("computador" in app.pil_painel_papel._rotulo.cget("text").lower(), "painel: indica 'Somente neste computador'")
 ind = app.db.indicadores(14)
 check(app._painel_cartoes["total"]._valor.cget("text") == str(ind["total"])
       and len(ind["por_dia"]) == 14 and len(app._painel_grafico.winfo_children()) == 14,
       "painel: cartões e gráfico de 14 dias refletem o banco local")
-
-chamadas = []
-class _ClientePainel:
-    def __init__(self, papel, falhar=False): self.papel, self.falhar = papel, falhar
-    def rpc(self, nome, corpo=None):
-        chamadas.append((nome, corpo))
-        if self.falhar: raise _NuvemErro("Sem conexão com o Supabase.")
-        if nome == "painel_meu_papel": return self.papel
-        if nome == "painel_listar_usuarios":
-            return [
-                {"id": "u1", "email": "eu@x.com", "papel": "admin", "ativo": True, "registros": 5,
-                 "pendentes": 2, "atendidas": 3, "urgentes": 1, "criado_em": "2026-01-02T10:00:00+00:00",
-                 "ultimo_acesso": None, "ultima_atividade": None},
-                {"id": "u2", "email": "ana@x.com", "papel": "usuario", "ativo": True, "registros": 4,
-                 "pendentes": 4, "atendidas": 0, "urgentes": 0, "criado_em": "2026-02-02T10:00:00Z",
-                 "ultimo_acesso": "2026-11-10T12:00:00Z", "ultima_atividade": "2026-11-10T12:00:00Z"}]
-        if nome == "painel_criar_usuario": return "novo-id"
-        if nome == "painel_listar_auditoria":
-            return [{"quando": "2026-11-10T12:00:00Z", "admin_email": "eu@x.com",
-                     "acao": "desativar_acesso", "alvo_email": "ana@x.com", "detalhe": None}]
-        return None
-
-def rodar_painel(cliente, acao=None):
-    app._cliente_nuvem = lambda timeout=20: cliente
-    app._nuvem_cfg.definir(refresh_token="r")
-    app._painel_executar(acao, "Feito.")
-    for _ in range(300):
-        if not app._painel_fila.empty():
-            app._sondar_painel(); return True
-        _time.sleep(0.01)
-    return False
-
-check(rodar_painel(_ClientePainel("usuario")) and app._painel_papel == "usuario"
-      and app.abas_painel._cfg.get("values") == [painel_gui.ABA_MEU]
-      and not app._aba_admin.mapped
-      and not any(c[0] == "painel_listar_usuarios" for c in chamadas),
-      "painel: usuário comum não recebe a lista de contas nem vê a administração")
-check("Usuário" in app.pil_painel_papel._rotulo.cget("text"), "painel: selo 'Usuário'")
-
-chamadas.clear()
-check(rodar_painel(_ClientePainel("admin")) and app._painel_papel == "admin"
-      and app.abas_painel._cfg.get("values") == [painel_gui.ABA_MEU, painel_gui.ABA_ADMIN],
-      "painel: administrador confirmado pelo servidor ganha a aba Administração")
-check(len(app.tabela_painel.tree.rows) == 2 and app._admin_cartoes["usuarios"]._valor.cget("text") == "2"
-      and app._admin_cartoes["registros"]._valor.cget("text") == "9",
-      "painel: tabela e cartões somam as contas")
-check("ana@x.com" in app.lbl_painel_auditoria.cget("text") and "desativou" in app.lbl_painel_auditoria.cget("text"),
-      "painel: lista as últimas ações de administração")
-app._trocar_aba_painel(painel_gui.ABA_ADMIN)
-check(app._aba_admin.mapped and not app._aba_meu.mapped, "painel: abre a aba Administração")
-
-app.tabela_painel.tree.sel = ["u1"]; app._atualizar_botoes_painel()
-check(app.btn_painel_acesso._cfg.get("state") == "disabled" and app.btn_painel_papel._cfg.get("state") == "disabled",
-      "painel: o administrador não pode agir sobre a própria conta")
-app.tabela_painel.tree.sel = ["u2"]; app._atualizar_botoes_painel()
-check(app.btn_painel_acesso._cfg.get("state") == "normal"
-      and "Desativar" in app.btn_painel_acesso._cfg.get("text"), "painel: botão vira 'Desativar acesso'")
-
-chamadas.clear(); RESP["v"] = False
-app._cliente_nuvem = lambda timeout=20: _ClientePainel("admin")
-app._alternar_acesso()
-check(not chamadas, "painel: cancelar a confirmação não chama o servidor")
-RESP["v"] = True
-app._alternar_acesso()
-for _ in range(300):
-    if not app._painel_fila.empty(): app._sondar_painel(); break
-    _time.sleep(0.01)
-check(("painel_definir_acesso", {"p_usuario": "u2", "p_ativo": False}) in chamadas,
-      "painel: desativar acesso chama a função do servidor com o usuário certo")
-chamadas.clear()
-app._alternar_papel()
-for _ in range(300):
-    if not app._painel_fila.empty(): app._sondar_painel(); break
-    _time.sleep(0.01)
-check(("painel_definir_papel", {"p_usuario": "u2", "p_papel": "admin"}) in chamadas,
-      "painel: promover a administrador chama a função do servidor")
-
-
-# --- Novo usuário pelo painel -------------------------------------------------------------
-from anotacoes.interface import widgets as _w
-chamadas.clear()
-app._cliente_nuvem = lambda timeout=20: _ClientePainel("admin")
-check(app.btn_painel_novo._cfg.get("state") == "normal", "painel: botão Novo usuário disponível ao administrador")
-_w.DialogoNovoUsuario.perguntar = classmethod(lambda cls, pai, validar, gerar: None)
-app._novo_usuario()
-check(not chamadas, "painel: cancelar o novo usuário não chama o servidor")
-_w.DialogoNovoUsuario.perguntar = classmethod(lambda cls, pai, validar, gerar: {
-    "email": "nova@x.co", "senha": "SenhaForte123", "admin": True, "gerada": True})
-copiado.clear()
-app._novo_usuario()
-for _ in range(300):
-    if not app._painel_fila.empty(): app._sondar_painel(); break
-    _time.sleep(0.01)
-check(("painel_criar_usuario", {"p_email": "nova@x.co", "p_senha": "SenhaForte123", "p_papel": "admin"}) in chamadas,
-      "painel: novo usuário chama a função do servidor com e-mail, senha e papel")
-check(copiado and copiado[0] == "SenhaForte123" and "copiada" in app.toast._rotulo.cget("text"),
-      "painel: senha gerada vai para a área de transferência e o aviso diz isso")
-check(app._painel_papel == "admin", "painel: depois de criar, recarrega a lista")
-check(app._validar_novo_usuario("sem-arroba", "SenhaForte123") and app._validar_novo_usuario("a@b.co", "curta")
-      and app._validar_novo_usuario("a@b.co", "SenhaForte123") is None, "painel: validação do formulário de novo usuário")
-# a própria janela (campos, gerar senha, mostrar, confirmar)
-dlg = _w.DialogoNovoUsuario(app, app._validar_novo_usuario, lambda: "GeradaForte99")
-dlg.ent_email.insert(0, "ana@x.co"); dlg._confirmar()
-check(dlg.resultado is None and "senha" in dlg.lbl_erro.cget("text").lower(), "novo usuário (janela): senha vazia é recusada")
-dlg._gerar_senha()
-check(dlg.ent_senha.get() == "GeradaForte99" and dlg.ent_senha._cfg.get("show") == "", "novo usuário (janela): gerar preenche e mostra a senha")
-dlg.chk_admin.select(); dlg._confirmar()
-check(dlg.resultado == {"email": "ana@x.co", "senha": "GeradaForte99", "admin": True, "gerada": True},
-      "novo usuário (janela): devolve e-mail, senha, papel e se foi gerada")
-
-check(rodar_painel(_ClientePainel("admin", falhar=True)) and app._painel_papel is None
-      and app.abas_painel._cfg.get("values") == [painel_gui.ABA_MEU] and not app._aba_admin.mapped,
-      "painel: falha de rede fecha a administração (nunca presume ser admin)")
-copiado.clear()
-app._copiar_sql_painel()
-check(copiado and "painel_listar_usuarios" in copiado[0], "painel: botão copia o SQL do painel")
-app._nuvem_cfg.definir(refresh_token=None)
 app.mostrar_pagina("novo")
 
-_projeto_mod.projeto_fixo = _orig_fixo
+# ----------------------------------------------------------------------
+# LGPD na interface
+# ----------------------------------------------------------------------
+app.limpar_formulario()
+app.ent_contato.text, app.ent_nome.text = "(85) 99999-1234", "Zélia Pimentel Rocha"
+app.txt_desc.text = "Zélia pede retorno, CPF 123.456.789-09"
+app.salvar_registro()
+app.mostrar_pagina("historico")
+app.filtro_status.set("Todos"); app.filtro_periodo.set("Todos"); app.atualizar_historico()
+rid_l = next(r[0] for r in app.db.listar() if r[2] == "Zélia Pimentel Rocha")
+app.tabela.tree.selection_set(str(rid_l)); app.tabela._selecionou()
+RESP["v"] = False; app.alterar_status("Atendida")
+check(app.db.obter(rid_l)[5] == "Pendente" and app.db.obter(rid_l)[2] == "Zélia Pimentel Rocha",
+      "LGPD: cancelar a confirmação não atende nem anonimiza")
+RESP["v"] = True; app.alterar_status("Atendida")
+reg_l = app.db.obter(rid_l)
+check(reg_l[2] == "Paciente anonimizado" and reg_l[3] == "" and "123.456" not in reg_l[4] and "Zélia" not in reg_l[4],
+      "LGPD: confirmar anonimiza nome, contato e descrição")
+check("anonimizado" in app.toast._rotulo.cget("text"), "LGPD: toast avisa que foi anonimizado")
+check(app.db.obter_detalhado(rid_l)["anonimizado_em"], "LGPD: data da anonimização registrada")
+app.ver_detalhes(rid_l); check(True, "LGPD: detalhes de registro anonimizado abre")
+app.mostrar_pagina("config"); app._trocar_aba_config("Segurança")
+check(app.grp_privacidade.mapped and app.chk_lgpd_apagar.get() == 0, "LGPD: seção de privacidade aparece (modo padrão: limpar)")
+app.chk_lgpd_apagar.select(); app.definir_modo_descricao(True)
+check(app.db.modo_descricao == "apagar" and app.prefs.lgpd_modo_descricao == "apagar", "LGPD: opção 'apagar descrição' vale e é salva")
+app.definir_modo_descricao(False)
+check(app.db.modo_descricao == "limpar", "LGPD: volta ao modo limpar")
+app.mostrar_pagina("novo")
 
 print(f"\n{ok} verificações passaram.")

@@ -43,29 +43,15 @@ possa gravar (Documentos, Área de Trabalho). Os dados ficam em `%LOCALAPPDATA%\
 | Release sem o `.exe` | Veja a aba **Actions**: o passo que falhou aparece em vermelho. |
 | `.exe` da Release com versão antiga | Só ocorre com tags criadas à mão antes de enviar o código novo. Envie tudo, apague a tag e a Release e crie de novo. |
 | "Atualizações" diz que está em dia | Confira se a tag é maior que a versão instalada e se a Release foi *publicada* (não rascunho). |
-| "CERTIFICATE_VERIFY_FAILED" / "unable to get local issuer certificate" | A rede inspeciona a conexão segura e o certificado dela não é reconhecido. Peça à TI o certificado raiz da instituição (.pem, .crt ou .cer) e, no programa, use **Configurações > Diagnóstico > Importar certificado da rede** (ele é salvo como `ca-extra.pem` na pasta de dados). Cada importação **acrescenta** o certificado à lista (GitHub e Supabase podem usar raízes diferentes; repetidos são ignorados). Dois casos comuns: (1) a rede troca o certificado: use o certificado raiz da instituição; (2) o Windows ainda não tem uma raiz pública nova (ex.: *Sectigo Public Server Authentication Root E46*, usada pelo GitHub): no Chrome, abra o site > cadeado > certificado > Detalhes, selecione o item **de cima** da hierarquia > Exportar > "ASCII codificado na Base64, certificado único", e importe. Aceita .pem/.crt/.cer (texto ou binário, com um ou vários certificados). A verificação não é desligada. |
+| "CERTIFICATE_VERIFY_FAILED" / "unable to get local issuer certificate" | A rede inspeciona a conexão segura e o certificado dela não é reconhecido. Veja [CONEXAO_SEGURA.md](CONEXAO_SEGURA.md). Resumo: coloque o certificado raiz da instituição na pasta `certificados`, ou use **Configurações > Diagnóstico > Importar certificado da rede** (ele é salvo como `ca-extra.pem` na pasta de dados). Cada importação **acrescenta** o certificado à lista (GitHub e Supabase podem usar raízes diferentes; repetidos são ignorados). Dois casos comuns: (1) a rede troca o certificado: use o certificado raiz da instituição; (2) o Windows ainda não tem uma raiz pública nova (ex.: *Sectigo Public Server Authentication Root E46*, usada pelo GitHub): no Chrome, abra o site > cadeado > certificado > Detalhes, selecione o item **de cima** da hierarquia > Exportar > "ASCII codificado na Base64, certificado único", e importe. Aceita .pem/.crt/.cer (texto ou binário, com um ou vários certificados). A verificação não é desligada. |
 | Rede da instituição bloqueia o GitHub | A verificação falha em silêncio e o programa funciona normalmente. |
 
 ## Gerar o `.exe` no seu computador (sem GitHub)
 Dê duplo clique em `scripts/build.bat` (requer Python 3.10+). O resultado fica em `dist/`.
 
-## Atualizar uma instalação existente (esta versão)
-**1) GitHub (pelo navegador)**
-1. Extraia o zip. No repositório: **Add file > Upload files**, arraste TODO o conteúdo extraído (inclusive `.github`, `anotacoes`, `docs`, `supabase`, `tests`) e faça o commit na `main`.
-2. O envio **não apaga** arquivos antigos. Apague estes, um a um (abra o arquivo > menu **...** > **Delete file** > Commit), para o CI não achar testes ou guias velhos:
-   * `anotacoes/nucleo/primeiro_uso.py`
-   * `scripts/usuarios_nuvem.py` (e a pasta `scripts` fica só com `build.bat`)
-   * `assets/README.md`
-   * `docs/personalizar.md` e `docs/seguranca.md`
-   * `tests/nucleo/test_modelos.py`, `tests/nucleo/test_pausas.py`
-   * `tests/nucleo/test_certificados_importar.py`, `tests/nucleo/test_certificados_acumular.py`
-   * `tests/nuvem/test_projeto.py`
-3. Em **Actions**, espere **Testes (CI)** e **Publicar versão** ficarem verdes (a Release nova aparece em **Releases**).
-4. Se for usar o botão "Definir papel na nuvem": Settings > Secrets and variables > Actions > segredo `SUPABASE_SERVICE_KEY`.
-
-**2) Banco de dados (Supabase > SQL Editor)**
-1. Abra uma consulta nova (**+**), cole o conteúdo de `supabase/painel.sql` e clique em **Run** (esperado: *Success*). Ele pode ser executado de novo sem problema e traz a função nova de criar usuário. Se nunca rodou o `setup.sql`, rode-o antes da mesma forma.
-2. Defina o administrador: Actions > **Definir papel na nuvem** > Run workflow (e-mail + `admin`), ou rode no SQL Editor o `update` comentado no fim do `painel.sql`.
-
-**3) Nos computadores:** o programa se atualiza sozinho (ou instale o `.exe` da Release por cima: dados e backups são preservados). Se a atualização acusar erro de certificado, veja a tabela de erros acima.
-
+## Atualizar uma instalação existente (3.0)
+1. GitHub: **Add file > Upload files** com TODO o conteúdo do projeto. O envio não apaga arquivos antigos; apague `anotacoes/nuvem/`,
+   `supabase/`, `tests/nuvem`, `tests/supabase`, `docs/nuvem-supabase.md` e `.github/workflows/papel-nuvem.yml`.
+2. Em **Actions**, espere **Testes (CI)** e **Publicar versão** ficarem verdes. A Release traz também `versao.json` (para a pasta de rede).
+3. Nos computadores: atualização automática (ou pasta de rede, veja [GUIA_EQUIPE.md](GUIA_EQUIPE.md)). Dados preservados; registros "Atendida" são anonimizados na primeira abertura.
+4. Não há mais banco online: nada a configurar no Supabase (apague o projeto antigo, veja [LGPD.md](LGPD.md)).

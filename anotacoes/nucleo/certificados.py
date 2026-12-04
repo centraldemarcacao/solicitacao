@@ -1,7 +1,8 @@
 """
 certificados.py
 ---------------
-Conexões seguras (HTTPS) do programa: atualização pelo GitHub e nuvem (Supabase).
+Conexões seguras (HTTPS) do programa: a consulta de atualização pelo GitHub.
+(Os dados dos pacientes NÃO trafegam: o programa funciona 100% sem internet.)
 
 O Python, sozinho, nem sempre reconhece os certificados que o Windows aceita.
 Em redes que inspecionam o tráfego seguro (proxy, firewall ou antivírus que
@@ -12,8 +13,13 @@ trocam o certificado), o resultado é o erro
   1. os certificados padrão do Python (e da variável SSL_CERT_FILE, se existir);
   2. os repositórios "ROOT" e "CA" do Windows (onde a TI instala o certificado
      da instituição);
-  3. um arquivo opcional `ca-extra.pem` (certificado raiz da instituição), na pasta
-     `dados` ao lado do programa, ao lado do .exe ou em %LOCALAPPDATA%\\AnotacoesHospitalares.
+  3. os certificados da pasta `certificados` (ao lado do programa, em `dados` ou em
+     %LOCALAPPDATA%\\AnotacoesHospitalares) e da pasta indicada em `pasta_certificados` do
+     configuracao.json (pode ser uma pasta de REDE): todo .pem/.crt/.cer dali é lido a cada
+     conexão, então a TI só precisa trocar o arquivo, sem mexer em cada computador;
+  4. um arquivo `ca-extra.pem` (importado pelo botão em Configurações > Diagnóstico);
+  5. o pacote de certificados "certifi", se estiver embutido (reserva para quando o Windows
+     ainda não recebeu uma raiz nova).
 
 A verificação nunca é desligada: o programa baixa um executável.
 """
@@ -23,18 +29,24 @@ import logging
 import os
 import re
 import ssl
-from typing import List, Optional
+from datetime import datetime, timezone
+from typing import List, Optional, Tuple
 
 from anotacoes.caminhos import pasta_programa
+from anotacoes.nucleo import configuracao
 
 log = logging.getLogger(__name__)
 
 NOME_CA_EXTRA = "ca-extra.pem"
+NOME_PASTA_CERTIFICADOS = "certificados"
+EXTENSOES_CERTIFICADO = (".pem", ".crt", ".cer")
+DIAS_AVISO_VALIDADE = 30
 
 MENSAGEM_CERTIFICADO = (
     "O certificado de segurança da rede não é reconhecido neste computador. "
-    "Em Configurações > Diagnóstico, use \"Importar certificado da rede\" "
-    "e escolha o certificado raiz da instituição (peça à TI, .pem ou .cer)."
+    "Peça à TI para colocar o certificado raiz da instituição na pasta \"certificados\" "
+    "(ou em Configurações > Diagnóstico, \"Importar certificado da rede\"). "
+    "O programa continua funcionando normalmente sem isso: só a atualização é afetada."
 )
 
 
@@ -89,7 +101,7 @@ def importar_certificado_detalhe(origem: str, pasta_destino: str):
     """Como `importar_certificado`, mas devolve (caminho, novos, total).
 
     Os certificados já importados são MANTIDOS: cada importação acrescenta (sem repetir) ao
-    arquivo `ca-extra.pem`. Assim GitHub e Supabase, que usam raízes diferentes, convivem.
+    arquivo `ca-extra.pem`. Assim raízes diferentes convivem.
     """
     try:
         with open(origem, "rb") as arq:
@@ -147,6 +159,50 @@ def _carregar_repositorio_windows(contexto: ssl.SSLContext) -> None:
     contexto.verify_flags |= getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0)
 
 
+def pastas_certificados() -> List[str]:
+    """Pastas das quais TODOS os certificados são lidos a cada conexão."""
+    pastas = [os.path.join(p, NOME_PASTA_CERTIFICADOS) for p in pastas_ca_extra()]
+    configurada = configuracao.texto("pasta_certificados")
+    if configurada:
+        pastas.append(configurada)
+    return pastas
+
+
+def arquivos_de_certificado() -> List[str]:
+    """Arquivos .pem/.crt/.cer das pastas de certificados + os `ca-extra.pem` importados."""
+    achados: List[str] = []
+    for pasta in pastas_certificados():
+        try:
+            for nome in sorted(os.listdir(pasta)):
+                if nome.lower().endswith(EXTENSOES_CERTIFICADO):
+                    achados.append(os.path.join(pasta, nome))
+        except OSError:
+            continue            # pasta de rede fora do ar não pode derrubar a conexão
+    for pasta in pastas_ca_extra():
+        caminho = os.path.join(pasta, NOME_CA_EXTRA)
+        if os.path.isfile(caminho):
+            achados.append(caminho)
+    return achados
+
+
+def _carregar_pasta_certificados(contexto: ssl.SSLContext) -> None:
+    for caminho in arquivos_de_certificado():
+        try:
+            with open(caminho, "rb") as arq:
+                for der in _ler_certificados(arq.read(5_000_000)):
+                    contexto.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert(der))
+        except (OSError, ValueError, ssl.SSLError):
+            log.warning("Certificado ignorado (ilegível ou inválido): %s", caminho)
+
+
+def _carregar_certifi(contexto: ssl.SSLContext) -> None:
+    try:
+        import certifi
+        contexto.load_verify_locations(cafile=certifi.where())
+    except Exception:       # certifi ausente ou arquivo ilegível: segue sem ele
+        log.debug("certifi indisponível", exc_info=True)
+
+
 def _carregar_ca_extra(contexto: ssl.SSLContext) -> None:
     for pasta in pastas_ca_extra():
         caminho = os.path.join(pasta, NOME_CA_EXTRA)
@@ -160,8 +216,43 @@ def _carregar_ca_extra(contexto: ssl.SSLContext) -> None:
 def contexto_ssl() -> ssl.SSLContext:
     contexto = ssl.create_default_context()
     _carregar_repositorio_windows(contexto)
+    _carregar_certifi(contexto)
+    _carregar_pasta_certificados(contexto)
     _carregar_ca_extra(contexto)
     return contexto
+
+
+def validade_dos_certificados(agora: Optional[datetime] = None) -> List[Tuple[str, str, int]]:
+    """[(arquivo, assunto, dias_restantes)] de cada certificado das pastas da TI e do
+    `ca-extra.pem`. Dias negativos = vencido. Lista vazia se não houver nenhum (ou se a
+    biblioteca de criptografia não estiver disponível)."""
+    try:
+        from cryptography import x509
+    except Exception:
+        return []
+    agora = agora or datetime.now(timezone.utc)
+    resultado: List[Tuple[str, str, int]] = []
+    for caminho in arquivos_de_certificado():
+        try:
+            with open(caminho, "rb") as arq:
+                ders = _ler_certificados(arq.read(5_000_000))
+        except (OSError, ValueError):
+            continue
+        for der in ders:
+            try:
+                cert = x509.load_der_x509_certificate(der)
+            except ValueError:
+                continue
+            fim = getattr(cert, "not_valid_after_utc", None)
+            if fim is None:
+                fim = cert.not_valid_after.replace(tzinfo=timezone.utc)
+            try:
+                assunto = cert.subject.rfc4514_string() or "(sem nome)"
+            except Exception:
+                assunto = "(sem nome)"
+            resultado.append((os.path.basename(caminho), assunto[:80],
+                              (fim - agora).days))
+    return resultado
 
 
 def erro_de_certificado(exc: Optional[BaseException]) -> bool:

@@ -237,5 +237,89 @@ class TestAcumular(unittest.TestCase):
         self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)     # a verificação continua ligada
 
 
+def _raiz_com_validade(nome: str, inicio_dias: int, fim_dias: int) -> bytes:
+    chave = ec.generate_private_key(ec.SECP256R1())
+    alvo = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, nome)])
+    agora = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(alvo).issuer_name(alvo)
+            .public_key(chave.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(agora + datetime.timedelta(days=inicio_dias))
+            .not_valid_after(agora + datetime.timedelta(days=fim_dias))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .sign(chave, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.DER)
+
+
+class TestPastaDeCertificados(unittest.TestCase):
+    """A TI solta .pem/.cer numa pasta (local ou de rede): vale a cada conexão, sem importar."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.rede = os.path.join(self.tmp, "rede")
+        os.makedirs(self.rede)
+        for alvo, valor in (
+                (certificados, "pastas_ca_extra"),):
+            p = mock.patch.object(certificados, "pastas_ca_extra",
+                                  return_value=[os.path.join(self.tmp, "local")])
+            p.start(); self.addCleanup(p.stop)
+        c = mock.patch.object(certificados.configuracao, "texto",
+                              side_effect=lambda chave, padrao="": self.rede
+                              if chave == "pasta_certificados" else padrao)
+        c.start(); self.addCleanup(c.stop)
+
+    def soltar(self, nome, der, binario=False):
+        with open(os.path.join(self.rede, nome), "wb") as f:
+            f.write(der if binario else ssl.DER_cert_to_PEM_cert(der).encode("ascii"))
+
+    def nomes_confiaveis(self):
+        return {tuple(x[0][1] for x in c["subject"]) for c in certificados.contexto_ssl().get_ca_certs()}
+
+    def test_certificado_na_pasta_passa_a_ser_confiado_sem_importar(self):
+        self.assertNotIn(("Raiz da TI",), self.nomes_confiaveis())
+        self.soltar("raiz.pem", _raiz_com_validade("Raiz da TI", -1, 300))
+        self.assertIn(("Raiz da TI",), self.nomes_confiaveis())
+
+    def test_aceita_cer_binario_e_troca_a_quente(self):
+        self.soltar("a.cer", _raiz_com_validade("Raiz Binaria", -1, 300), binario=True)
+        self.assertIn(("Raiz Binaria",), self.nomes_confiaveis())
+        os.remove(os.path.join(self.rede, "a.cer"))
+        self.soltar("b.crt", _raiz_com_validade("Raiz Nova", -1, 300))
+        nomes = self.nomes_confiaveis()
+        self.assertIn(("Raiz Nova",), nomes)
+        self.assertNotIn(("Raiz Binaria",), nomes)
+
+    def test_arquivo_estragado_e_pasta_inexistente_nao_derrubam(self):
+        with open(os.path.join(self.rede, "lixo.pem"), "wb") as f:
+            f.write(b"-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n")
+        self.soltar("bom.pem", _raiz_com_validade("Raiz Boa", -1, 300))
+        self.assertIn(("Raiz Boa",), self.nomes_confiaveis())
+        self.rede = os.path.join(self.tmp, "rede-fora-do-ar")      # pasta de rede indisponível
+        self.assertEqual(certificados.contexto_ssl().verify_mode, ssl.CERT_REQUIRED)
+
+    def test_validade_e_diagnostico(self):
+        from anotacoes.nucleo import diagnostico as d
+        self.assertEqual(d.testar_certificados().estado, d.PULADO)
+        self.soltar("longo.pem", _raiz_com_validade("Longo", -1, 400))
+        r = d.testar_certificados()
+        self.assertEqual(r.estado, d.OK)
+        self.soltar("curto.pem", _raiz_com_validade("Curto", -1, 10))
+        r = d.testar_certificados()
+        self.assertEqual(r.estado, d.AVISO)
+        self.assertIn("curto.pem", r.mensagem)
+        self.soltar("morto.pem", _raiz_com_validade("Morto", -400, -5))
+        r = d.testar_certificados()
+        self.assertEqual(r.estado, d.ERRO)
+        self.assertIn("VENCIDO", r.mensagem)
+        dias = {n: dd for n, _a, dd in certificados.validade_dos_certificados()}
+        self.assertLess(dias["morto.pem"], 0)
+
+    def test_diagnostico_da_pasta_de_atualizacao(self):
+        from anotacoes.nucleo import diagnostico as d
+        self.assertEqual(d.testar_pasta_atualizacao("").estado, d.PULADO)
+        self.assertEqual(d.testar_pasta_atualizacao(os.path.join(self.tmp, "nada")).estado, d.ERRO)
+        self.assertEqual(d.testar_pasta_atualizacao(self.rede).estado, d.AVISO)
+
+
 if __name__ == "__main__":
     unittest.main()

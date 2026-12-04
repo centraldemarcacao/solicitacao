@@ -5,8 +5,8 @@ Página "Configurações" (engrenagem no rodapé do menu ou Ctrl + ,):
 
   - Segurança: PIN, bloqueio por inatividade e criptografia dos backups
     (veja mixins/bloqueio.py e nucleo/seguranca.py).
-  - Diagnóstico: versão, pastas, estado dos recursos e teste de conexão com o GitHub
-    (atualizações) e o Supabase (nuvem). Os testes rodam em segundo plano.
+  - Diagnóstico: versão, pastas, estado dos recursos e teste da conexão de atualização.
+    Os testes rodam em segundo plano.
 """
 
 import os
@@ -19,9 +19,11 @@ import customtkinter as ctk
 from anotacoes import theme as T
 from anotacoes.interface.icons import icone
 from anotacoes.interface.widgets import alinhar_esquerda, fonte
-from anotacoes.nucleo import certificados, diagnostico, inicializacao, seguranca
+from anotacoes.nucleo import certificados, diagnostico, inicializacao, lgpd, seguranca
+from anotacoes.nucleo.configuracao import origens_de_atualizacao
+from anotacoes.nucleo.util import plural
 
-ABAS = ("Segurança", "Backup", "Nuvem", "Diagnóstico")
+ABAS = ("Segurança", "Backup", "Diagnóstico")
 ROTULOS_BLOQUEIO = {m: (f"{m} minuto" if m == 1 else f"{m} minutos")
                     for m in seguranca.OPCOES_BLOQUEIO}
 _ICONE_ESTADO = {diagnostico.OK: ("check_circle", "VERDE"), diagnostico.AVISO: ("warning", "AMBAR"),
@@ -31,7 +33,7 @@ _ICONE_ESTADO = {diagnostico.OK: ("check_circle", "VERDE"), diagnostico.AVISO: (
 class ConfiguracoesMixin:
     """Requer: self.db, self.seguranca, self.toast, self.after, self._card, self._cabecalho,
     self.bloquear, self.abrir_dialogo_pin, self.alternar_criptografia_backups,
-    self.definir_bloqueio_minutos, self._nuvem_cfg, self.nuvem_conectada."""
+    self.definir_bloqueio_minutos."""
 
     # ==================================================================
     # Página
@@ -39,7 +41,7 @@ class ConfiguracoesMixin:
     def _criar_pagina_config(self, pai) -> ctk.CTkFrame:
         pagina = ctk.CTkFrame(pai, fg_color="transparent")
         self._cabecalho(pagina, "Configurações",
-                        "Segurança, backup, nuvem e diagnóstico do programa.")
+                        "Segurança e privacidade, backup e diagnóstico do programa.")
         card = self._card(pagina)
         card.pack(fill="both", expand=True, padx=34, pady=(0, 30))
         self._fila_diag = queue.Queue()
@@ -58,9 +60,8 @@ class ConfiguracoesMixin:
         self._montar_aba_seguranca(self._aba_seguranca)
         self._montar_aba_diagnostico(self._aba_diagnostico)
         self._aba_backup = self._criar_pagina_backup(card, incorporada=True)
-        self._aba_nuvem = self._criar_pagina_nuvem(card, incorporada=True)
         self._abas_config = {"Segurança": self._aba_seguranca, "Backup": self._aba_backup,
-                             "Nuvem": self._aba_nuvem, "Diagnóstico": self._aba_diagnostico}
+                             "Diagnóstico": self._aba_diagnostico}
         self._aba_seguranca.pack(fill="both", expand=True, padx=24, pady=(0, 18))
         return pagina
 
@@ -72,7 +73,7 @@ class ConfiguracoesMixin:
         self.atualizar_config()
 
     def abrir_aba_config(self, aba: str) -> None:
-        """Seleciona uma aba de Configurações (usado pelos atalhos de Backup e Nuvem)."""
+        """Seleciona uma aba de Configurações (usado pelo atalho de Backup)."""
         self.abas_config.set(aba)
         self._trocar_aba_config(aba)
 
@@ -86,8 +87,6 @@ class ConfiguracoesMixin:
             aba = self.abas_config.get()
             if aba == "Backup":
                 self.atualizar_backups()
-            elif aba == "Nuvem":
-                self.atualizar_nuvem()
         except Exception:
             pass   # a página pode estar sendo recriada (troca de tema)
 
@@ -147,10 +146,49 @@ class ConfiguracoesMixin:
         self.lbl_cripto_info = ctk.CTkLabel(self.grp_pin_opcoes, text="", font=fonte(12),
                                             text_color=T.TEXTO_SUAVE, anchor="w", wraplength=780)
         self.lbl_cripto_info.pack(anchor="w", pady=(4, 0))
+        self._montar_privacidade(aba)
         ctk.CTkLabel(
             aba, text="Esqueceu o PIN? Veja docs/personalizar-e-seguranca.md. Sem a senha, backups criptografados "
                       "não podem ser abertos.", font=fonte(12), text_color=T.TEXTO_SUAVE,
             anchor="w").pack(side="bottom", anchor="w")
+
+    def _montar_privacidade(self, aba) -> None:
+        """Seção "Privacidade (LGPD)": como a anonimização das solicitações atendidas age."""
+        self.grp_privacidade = ctk.CTkFrame(aba, fg_color="transparent")
+        ctk.CTkLabel(self.grp_privacidade, text="Privacidade (LGPD)", font=fonte(16, "bold"),
+                     text_color=T.TEXTO, anchor="w").pack(anchor="w")
+        alinhar_esquerda(ctk.CTkLabel(
+            self.grp_privacidade,
+            text="Ao marcar uma solicitação como Atendida, o programa apaga o nome e o contato e "
+                 "remove da descrição CPF, telefones, e-mails, números de documento e nomes de "
+                 "pessoas, também nos backups. Os dados ficam somente neste computador. "
+                 "A limpeza do texto digitado é automática e não substitui o cuidado de não "
+                 "escrever dados pessoais na descrição.",
+            font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=780,
+        )).pack(anchor="w", pady=(4, 8))
+        self.chk_lgpd_apagar = ctk.CTkCheckBox(
+            self.grp_privacidade,
+            text="Apagar também o texto da descrição ao atender (mais seguro)",
+            font=fonte(14), text_color=T.TEXTO, fg_color=T.TEAL, hover_color=T.TEAL_ESCURO,
+            border_color=T.BORDA_FORTE, checkmark_color=T.SOBRE_COR,
+            command=lambda: self.definir_modo_descricao(bool(self.chk_lgpd_apagar.get())))
+        self.chk_lgpd_apagar.pack(anchor="w")
+        self.lbl_lgpd_info = ctk.CTkLabel(self.grp_privacidade, text="", font=fonte(12),
+                                          text_color=T.TEXTO_SUAVE, anchor="w", wraplength=780)
+        self.lbl_lgpd_info.pack(anchor="w", pady=(4, 0))
+
+    def definir_modo_descricao(self, apagar: bool) -> None:
+        """Liga/desliga o apagamento total da descrição nas próximas anonimizações."""
+        modo = lgpd.MODO_APAGAR if apagar else lgpd.MODO_LIMPAR
+        self.prefs.lgpd_modo_descricao = modo
+        self.db.modo_descricao = modo
+        if not self.prefs.salvar():
+            self.toast.mostrar("Não foi possível gravar a preferência (pasta sem permissão?).",
+                               "erro", 6000)
+        self.toast.mostrar(
+            "A descrição será apagada por inteiro ao atender." if apagar else
+            "Ao atender, só os dados pessoais da descrição serão removidos.", "sucesso", 4500)
+        self.atualizar_config()
 
     def _atualizar_aba_seguranca(self) -> None:
         ativa = self.seguranca.ativa
@@ -166,6 +204,14 @@ class ConfiguracoesMixin:
             self.btn_pin_ativar.pack(side="left")
             self.grp_pin_opcoes.pack_forget()
         self.menu_bloqueio.set(ROTULOS_BLOQUEIO[self.seguranca.bloqueio_minutos])
+        apagar = self.prefs.lgpd_modo_descricao == lgpd.MODO_APAGAR
+        (self.chk_lgpd_apagar.select if apagar else self.chk_lgpd_apagar.deselect)()
+        total = self.db.contar_anonimizados()
+        self.lbl_lgpd_info.configure(
+            text=f"{plural(total, 'solicitação já anonimizada', 'solicitações já anonimizadas')} "
+                 "neste computador.")
+        self.grp_privacidade.pack_forget()          # sempre depois das opções do PIN
+        self.grp_privacidade.pack(anchor="w", fill="x", pady=(22, 0))
         disponivel = seguranca.criptografia_disponivel()
         (self.chk_backup_cripto.select if self.seguranca.criptografar_backups
          else self.chk_backup_cripto.deselect)()
@@ -243,13 +289,13 @@ class ConfiguracoesMixin:
         self.lbl_testando.configure(text="Testando...")
         for filho in self.quadro_testes.winfo_children():
             filho.destroy()
-        repositorio = T.REPOSITORIO_GITHUB
-        url, chave = self._nuvem_cfg.get("url"), self._nuvem_cfg.get("chave")
+        o = origens_de_atualizacao()
 
         def tarefa():
             try:
-                self._fila_diag.put(diagnostico.testar_github(repositorio))
-                self._fila_diag.put(diagnostico.testar_supabase(url, chave))
+                for resultado in diagnostico.verificar_tudo(o["repositorio"], o["pasta"],
+                                                            o["github"]):
+                    self._fila_diag.put(resultado)
             except Exception as exc:      # nunca deixa o botão preso
                 self._fila_diag.put(diagnostico.Resultado("Teste", diagnostico.ERRO, str(exc)))
             self._fila_diag.put(None)

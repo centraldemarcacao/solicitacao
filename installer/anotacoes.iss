@@ -1,4 +1,4 @@
-﻿; Instalador do programa (Inno Setup 6). Gerado pelo GitHub Actions: iscc /DAppVersao=2.12.0 installer\anotacoes.iss
+﻿; Instalador do programa (Inno Setup 6). Gerado pelo GitHub Actions: iscc /DAppVersao=3.0.0 installer\anotacoes.iss
 ; Instala só para o usuário atual (sem pedir administrador), cria os atalhos e um desinstalador.
 ; Os DADOS ficam em %LOCALAPPDATA%\AnotacoesHospitalares, fora desta pasta: atualizar,
 ; reinstalar ou desinstalar o programa não os apaga.
@@ -32,8 +32,15 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 [Tasks]
 Name: "desktopicon"; Description: "Criar um atalho na Área de Trabalho"; GroupDescription: "Atalhos:"
 
+[Dirs]
+; Pasta onde a TI coloca os certificados da rede (.pem/.cer): lidos a cada conexão.
+Name: "{app}\certificados"
+
 [Files]
 Source: "..\dist\Anotacoes.exe"; DestDir: "{app}"; Flags: ignoreversion
+; Configuração da instituição (opcional): se houver dist\configuracao.json ao gerar o instalador,
+; ele é instalado; numa atualização/reinstalação o arquivo já existente NÃO é sobrescrito.
+Source: "..\dist\configuracao.json"; DestDir: "{app}"; Flags: onlyifdoesntexist skipifsourcedoesntexist uninsneveruninstall
 
 [Icons]
 Name: "{autoprograms}\Anotações"; Filename: "{app}\Anotacoes.exe"

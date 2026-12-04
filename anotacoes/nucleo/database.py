@@ -13,7 +13,10 @@ Recursos:
   - edição de registros e data de retorno (lembrete);
   - exclusão reversível (lixeira, com limpeza automática após alguns dias);
   - backups consistentes (API de backup do SQLite) com rotação e restauração;
+  - anonimização (LGPD) ao marcar "Atendida": veja nucleo/lgpd.py e `anonimizar_atendidas`;
   - migração automática de bancos criados por versões anteriores.
+
+Os dados ficam SOMENTE neste computador: não há envio para nuvem nem servidor.
 """
 
 import logging
@@ -22,12 +25,12 @@ import shutil
 import sqlite3
 import unicodedata
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
 from anotacoes.caminhos import empacotado, pasta_programa
-from anotacoes.nucleo import seguranca
+from anotacoes.nucleo import lgpd, seguranca
 
 log = logging.getLogger(__name__)
 
@@ -80,62 +83,50 @@ COLUNAS_NOVAS = {
     "excluido_em": "TEXT",
     "lembrete": "TEXT",
     "prioridade": "TEXT NOT NULL DEFAULT 'Normal'",
-    # Sincronização com a nuvem (v2.6): identificador global, data da última
-    # alteração (UTC) e marca "ainda não enviado".
-    "uuid": "TEXT",
-    "atualizado_em": "TEXT",
-    "sujo": "INTEGER NOT NULL DEFAULT 1",
+    # LGPD (v3.0): quando os dados identificáveis foram removidos (NULL = ainda não).
+    "anonimizado_em": "TEXT",
 }
 
-# Tabelas e gatilhos de sincronização. Os gatilhos marcam automaticamente
-# qualquer inserção, edição ou exclusão, sem depender de cada trecho do programa.
-_AGORA_UTC_SQL = "strftime('%Y-%m-%d %H:%M:%f', 'now')"
-SYNC_SQL = f"""
-CREATE TABLE IF NOT EXISTS meta (
-    chave TEXT PRIMARY KEY,
-    valor TEXT
-);
-CREATE TABLE IF NOT EXISTS remocoes (
-    uuid          TEXT PRIMARY KEY,
-    atualizado_em TEXT NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_solicitacoes_uuid
-    ON solicitacoes (uuid);
-
-CREATE TRIGGER IF NOT EXISTS trg_sync_inserir
-AFTER INSERT ON solicitacoes
-WHEN NEW.uuid IS NULL
-BEGIN
-    UPDATE solicitacoes
-       SET uuid = lower(hex(randomblob(16))),
-           atualizado_em = {_AGORA_UTC_SQL},
-           sujo = 1
-     WHERE id = NEW.id;
-END;
-
-CREATE TRIGGER IF NOT EXISTS trg_sync_alterar
-AFTER UPDATE OF data_hora, nome_paciente, contato, descricao, status,
-                editado_em, excluido_em, lembrete, prioridade
-ON solicitacoes
-WHEN NEW.atualizado_em IS OLD.atualizado_em AND NEW.sujo IS OLD.sujo
-BEGIN
-    UPDATE solicitacoes
-       SET atualizado_em = {_AGORA_UTC_SQL}, sujo = 1
-     WHERE id = NEW.id;
-END;
-
-CREATE TRIGGER IF NOT EXISTS trg_sync_apagar
-AFTER DELETE ON solicitacoes
-WHEN OLD.uuid IS NOT NULL
-BEGIN
-    INSERT OR REPLACE INTO remocoes (uuid, atualizado_em)
-    VALUES (OLD.uuid, {_AGORA_UTC_SQL});
-END;
+# Restos da sincronização com a nuvem (removida na v3.0): eliminados dos bancos antigos.
+_COLUNAS_LEGADO_NUVEM = ("uuid", "atualizado_em", "sujo")
+_LIMPEZA_LEGADO_SQL = """
+DROP TRIGGER IF EXISTS trg_sync_inserir;
+DROP TRIGGER IF EXISTS trg_sync_alterar;
+DROP TRIGGER IF EXISTS trg_sync_apagar;
+DROP INDEX IF EXISTS idx_solicitacoes_uuid;
+DROP TABLE IF EXISTS remocoes;
+DROP TABLE IF EXISTS meta;
 """
 
-# Campos que viajam para a nuvem (nesta ordem)
-SYNC_CAMPOS = ("uuid", "data_hora", "nome_paciente", "contato", "descricao", "status",
-               "lembrete", "prioridade", "editado_em", "excluido_em", "atualizado_em")
+# Rede de segurança (LGPD): se QUALQUER caminho marcar um registro como "Atendida" (ou inserir
+# um já atendido) sem passar pela anonimização do programa, o próprio banco apaga nome, contato
+# e descrição. O caminho normal (`anonimizar_atendidas`) já grava `anonimizado_em`, então estes
+# gatilhos só agem quando algo escapa dele.
+_TEXTO_APAGADO_SQL = lgpd.TEXTO_DESCRICAO_APAGADA.replace("'", "''")
+_NOME_ANONIMO_SQL = lgpd.TEXTO_NOME.replace("'", "''")
+LGPD_SQL = f"""
+CREATE TRIGGER IF NOT EXISTS trg_lgpd_atendida
+AFTER UPDATE OF status ON solicitacoes
+WHEN NEW.status = 'Atendida' AND NEW.anonimizado_em IS NULL
+BEGIN
+    UPDATE solicitacoes
+       SET nome_paciente = '{_NOME_ANONIMO_SQL}', contato = '',
+           descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL,
+           anonimizado_em = strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
+     WHERE id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_lgpd_atendida_nova
+AFTER INSERT ON solicitacoes
+WHEN NEW.status = 'Atendida' AND NEW.anonimizado_em IS NULL
+BEGIN
+    UPDATE solicitacoes
+       SET nome_paciente = '{_NOME_ANONIMO_SQL}', contato = '',
+           descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL,
+           anonimizado_em = strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
+     WHERE id = NEW.id;
+END;
+"""
 
 # Tipo auxiliar: (id, data_hora, nome, contato, descricao, status, lembrete, prioridade)
 Registro = Tuple[int, str, str, str, str, str, Optional[str], str]
@@ -148,13 +139,6 @@ _MANTER = object()   # 'não altere o lembrete' (diferente de None = remover)
 # ----------------------------------------------------------------------
 def agora() -> str:
     return datetime.now().strftime(FORMATO_DATA)
-
-
-def agora_utc() -> str:
-    """Instante atual em UTC, com milissegundos ('AAAA-MM-DD HH:MM:SS.mmm').
-    Mesmo formato do que os gatilhos de sincronização gravam."""
-    t = datetime.now(timezone.utc)
-    return t.strftime("%Y-%m-%d %H:%M:%S.") + f"{t.microsecond // 1000:03d}"
 
 
 def normalizar(texto) -> str:
@@ -290,8 +274,12 @@ def caminho_banco() -> str:
 class Database:
     """Encapsula todas as operações com o banco SQLite."""
 
-    def __init__(self, caminho: Optional[str] = None) -> None:
+    def __init__(self, caminho: Optional[str] = None,
+                 modo_descricao: str = lgpd.MODO_LIMPAR) -> None:
         self.caminho = caminho or caminho_banco()
+        # Como a descrição de um registro atendido é anonimizada ("limpar" = tira só o que
+        # identifica; "apagar" = troca o texto todo). Veja nucleo/lgpd.py.
+        self.modo_descricao = lgpd.modo_valido(modo_descricao)
         # Criptografia dos backups (veja nucleo/seguranca.py). Com `backup_criptografado`
         # ligado, os backups saem como .dbx e dependem de `backup_segredo` (a senha da
         # sessão, informada ao desbloquear); sem ela, backups automáticos são adiados.
@@ -312,6 +300,9 @@ class Database:
     def _conectar(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.caminho, timeout=10)
         conn.execute("PRAGMA foreign_keys = ON;")
+        # LGPD: o que é apagado ou trocado é sobrescrito com zeros no arquivo (não fica
+        # "fantasma" de nome ou CPF dentro do .db depois da anonimização).
+        conn.execute("PRAGMA secure_delete = ON;")
         if self.modo_journal == "wal":
             # NORMAL só é seguro com WAL (a durabilidade do último commit é trocada por
             # velocidade, sem risco de corromper o arquivo).
@@ -386,18 +377,31 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS idx_solicitacoes_lembrete "
                 "ON solicitacoes (lembrete)"
             )
-            # Registros antigos (ou de backups antigos) ganham identificador
-            # e entram na fila de envio.
-            conn.execute("UPDATE solicitacoes SET atualizado_em = ? "
-                         "WHERE atualizado_em IS NULL", (agora_utc(),))
-            for (rid,) in conn.execute(
-                    "SELECT id FROM solicitacoes WHERE uuid IS NULL").fetchall():
-                conn.execute("UPDATE solicitacoes SET uuid = ? WHERE id = ?",
-                             (uuid.uuid4().hex, rid))
-            conn.executescript(SYNC_SQL)
+            self._remover_legado_nuvem(conn)
+            conn.executescript(LGPD_SQL)
+            conn.commit()
+            # Invariante LGPD: nenhum registro "Atendida" guarda dados identificáveis. Vale
+            # também para bancos antigos e backups restaurados.
+            anonimizados = self._anonimizar_na_conexao(conn)
             conn.commit()
         finally:
             conn.close()
+        if anonimizados:
+            log.info("%d registro(s) atendido(s) anonimizado(s) ao abrir o banco.", anonimizados)
+            self._compactar()
+
+    @staticmethod
+    def _remover_legado_nuvem(conn: sqlite3.Connection) -> None:
+        """Tira do banco os restos da sincronização com a nuvem (versões até 2.x)."""
+        conn.executescript(_LIMPEZA_LEGADO_SQL)
+        existentes = {linha[1] for linha in conn.execute("PRAGMA table_info(solicitacoes)")}
+        for coluna in _COLUNAS_LEGADO_NUVEM:
+            if coluna in existentes:
+                try:
+                    conn.execute(f"ALTER TABLE solicitacoes DROP COLUMN {coluna}")
+                except sqlite3.Error:
+                    # SQLite antigo (< 3.35): a coluna fica, sem uso e sem efeito.
+                    log.debug("Não foi possível remover a coluna %s.", coluna, exc_info=True)
 
     def _executar(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         """Executa um comando de escrita, confirma e FECHA a conexão.
@@ -466,11 +470,14 @@ class Database:
 
         `lembrete`: omitido = mantém; None = remove; 'AAAA-MM-DD' = define.
         `prioridade`: omitida = mantém; 'Normal' ou 'Urgente' = define.
-        Retorna False se o registro não existir (ou estiver na lixeira).
+        Retorna False se o registro não existir, estiver na lixeira ou já estiver "Atendida"
+        (anonimizado: não pode receber dados pessoais de novo).
         Lança ValueError se algum campo for inválido."""
         nome, contato, descricao = self._validar(nome_paciente, contato, descricao)
+        # Registro atendido já foi anonimizado: não aceita dados novos (voltaria a identificar
+        # o paciente). Para reaproveitá-lo, marque-o como pendente antes.
         sql = ("UPDATE solicitacoes SET nome_paciente = ?, contato = ?, "
-               "descricao = ?, editado_em = ?")
+               "descricao = ?, editado_em = ?, anonimizado_em = NULL")
         params: list = [nome, contato, descricao, agora()]
         if lembrete is not _MANTER:
             sql += ", lembrete = ?"
@@ -478,8 +485,8 @@ class Database:
         if prioridade is not _MANTER:
             sql += ", prioridade = ?"
             params.append(validar_prioridade(prioridade))
-        sql += " WHERE id = ? AND excluido_em IS NULL"
-        params.append(int(registro_id))
+        sql += " WHERE id = ? AND excluido_em IS NULL AND status = ?"
+        params.extend([int(registro_id), STATUS_PENDENTE])
         return self._executar(sql, tuple(params)).rowcount > 0
 
     def listar(
@@ -560,7 +567,8 @@ class Database:
         (inclusive `editado_em` e `excluido_em`)."""
         sql = (
             "SELECT id, data_hora, nome_paciente, contato, descricao, status, "
-            "editado_em, excluido_em, lembrete, prioridade FROM solicitacoes WHERE id = ?"
+            "editado_em, excluido_em, lembrete, prioridade, anonimizado_em "
+            "FROM solicitacoes WHERE id = ?"
         )
         if not incluir_excluidos:
             sql += " AND excluido_em IS NULL"
@@ -568,17 +576,56 @@ class Database:
         if not linhas:
             return None
         chaves = ("id", "data_hora", "nome", "contato", "descricao", "status",
-                  "editado_em", "excluido_em", "lembrete", "prioridade")
+                  "editado_em", "excluido_em", "lembrete", "prioridade", "anonimizado_em")
         return dict(zip(chaves, linhas[0]))
 
     def atualizar_status(self, registro_id: int, novo_status: str) -> None:
-        """Altera o status de uma solicitação (Pendente / Atendida)."""
+        """Altera o status de uma solicitação (Pendente / Atendida).
+
+        Ao marcar como "Atendida", os dados que identificam o paciente são ANONIMIZADOS de
+        forma irreversível (veja `anonimizar_atendidas`)."""
+        self.atualizar_status_varios([registro_id], novo_status)
+
+    def atualizar_status_varios(self, ids: Iterable[int], novo_status: str) -> int:
+        """Altera o status de vários registros de uma vez. Retorna quantos foram alterados.
+
+        "Atendida": a mudança de status e a anonimização acontecem na MESMA transação (não
+        existe estado intermediário com o paciente identificado e o registro atendido)."""
         if novo_status not in (STATUS_PENDENTE, STATUS_ATENDIDA):
             raise ValueError(f"Status inválido: {novo_status}")
-        self._executar(
-            "UPDATE solicitacoes SET status = ? WHERE id = ? AND excluido_em IS NULL",
-            (novo_status, int(registro_id)),
-        )
+        lista, marcadores = self._marcadores(ids)
+        if not lista:
+            return 0
+        conn = self._conectar()
+        try:
+            if novo_status == STATUS_ATENDIDA:
+                # lê ANTES de marcar: o gatilho de segurança apagaria o nome de que a
+                # limpeza do texto precisa
+                linhas = conn.execute(
+                    "SELECT id, nome_paciente, contato, descricao FROM solicitacoes "
+                    f"WHERE excluido_em IS NULL AND status != ? AND id IN ({marcadores})",
+                    (STATUS_ATENDIDA, *lista)).fetchall()
+                carimbo = agora()
+                for rid, nome, contato, descricao in linhas:
+                    conn.execute(
+                        "UPDATE solicitacoes SET status = ?, nome_paciente = ?, contato = '', "
+                        "descricao = ?, lembrete = NULL, anonimizado_em = ? WHERE id = ?",
+                        (STATUS_ATENDIDA, lgpd.TEXTO_NOME,
+                         lgpd.descricao_anonimizada(descricao, nome, contato, self.modo_descricao),
+                         carimbo, rid))
+                alterados = len(linhas)
+            else:
+                alterados = conn.execute(
+                    "UPDATE solicitacoes SET status = ? WHERE excluido_em IS NULL "
+                    f"AND status != ? AND id IN ({marcadores})",
+                    (STATUS_PENDENTE, STATUS_PENDENTE, *lista)).rowcount
+            conn.commit()
+        finally:
+            conn.close()
+        if novo_status == STATUS_ATENDIDA and alterados:
+            self._compactar()
+            self.sanitizar_backups()
+        return alterados
 
     def contar_por_status(self) -> dict:
         """Retorna {'Pendente': n, 'Atendida': m} (sem contar a lixeira)."""
@@ -721,6 +768,131 @@ class Database:
             (limite,),
         )
         return cur.rowcount
+
+    # ------------------------------------------------------------------
+    # LGPD: anonimização dos registros atendidos
+    # ------------------------------------------------------------------
+    def _anonimizar_na_conexao(self, conn: sqlite3.Connection,
+                               alvos: Optional[set] = None) -> int:
+        """Anonimiza, na conexão dada, todo registro "Atendida" que ainda guarda dados do
+        paciente (inclusive os da lixeira). Não confirma a transação. Retorna quantos.
+
+        `alvos` (só para backups): conjunto de (id, data_hora) de registros que JÁ foram
+        anonimizados no banco em uso. Na cópia antiga eles podem ainda estar "Pendente",
+        mas seus dados também precisam sair dela."""
+        linhas = conn.execute(
+            "SELECT id, data_hora, nome_paciente, contato, descricao, status FROM solicitacoes "
+            "WHERE anonimizado_em IS NULL").fetchall()
+        carimbo = agora()
+        total = 0
+        for rid, data_hora, nome, contato, descricao, status in linhas:
+            if status != STATUS_ATENDIDA and (rid, data_hora) not in (alvos or ()):
+                continue
+            conn.execute(
+                "UPDATE solicitacoes SET status = ?, nome_paciente = ?, contato = '', "
+                "descricao = ?, lembrete = NULL, anonimizado_em = ? WHERE id = ?",
+                (STATUS_ATENDIDA, lgpd.TEXTO_NOME,
+                 lgpd.descricao_anonimizada(descricao, nome, contato, self.modo_descricao),
+                 carimbo, rid))
+            total += 1
+        return total
+
+    def anonimizar_atendidas(self) -> int:
+        """Garante que nenhum registro atendido guarde dados do paciente (também apaga os
+        restos no arquivo e nos backups). Retorna quantos registros foram anonimizados."""
+        conn = self._conectar()
+        try:
+            total = self._anonimizar_na_conexao(conn)
+            conn.commit()
+        finally:
+            conn.close()
+        if total:
+            self._compactar()
+        self.sanitizar_backups()
+        return total
+
+    def contar_anonimizados(self) -> int:
+        """Quantos registros já tiveram os dados do paciente removidos."""
+        return int(self._consultar(
+            "SELECT COUNT(*) FROM solicitacoes WHERE anonimizado_em IS NOT NULL")[0][0])
+
+    def _compactar(self) -> None:
+        """Reescreve o arquivo do banco para que não sobre, em páginas livres ou no arquivo
+        -wal, nenhum resto dos dados anonimizados. Falhas só são registradas: a anonimização
+        em si (UPDATE) já foi confirmada."""
+        try:
+            conn = self._conectar()
+            try:
+                if self.modo_journal == "wal":
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                conn.execute("VACUUM")
+                if self.modo_journal == "wal":
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            log.warning("Não foi possível compactar o banco após a anonimização.", exc_info=True)
+
+    def _alvos_de_anonimizacao(self) -> set:
+        """(id, data_hora) dos registros que já foram anonimizados neste banco."""
+        return {(r[0], r[1]) for r in self._consultar(
+            "SELECT id, data_hora FROM solicitacoes WHERE anonimizado_em IS NOT NULL")}
+
+    def _sanitizar_arquivo(self, caminho: str, alvos: Optional[set] = None) -> int:
+        """Anonimiza os registros atendidos de um arquivo de backup (.db, sem criptografia).
+        Devolve quantos registros foram alterados (0 se o arquivo já estava limpo)."""
+        conn = sqlite3.connect(caminho, timeout=10)
+        try:
+            conn.execute("PRAGMA secure_delete = ON;")
+            colunas = {l[1] for l in conn.execute("PRAGMA table_info(solicitacoes)")}
+            if not {"status", "nome_paciente", "contato", "descricao"} <= colunas:
+                return 0
+            for coluna, definicao in COLUNAS_NOVAS.items():     # backups de versões antigas
+                if coluna not in colunas:
+                    conn.execute(f"ALTER TABLE solicitacoes ADD COLUMN {coluna} {definicao}")
+            alterados = self._anonimizar_na_conexao(conn, alvos)
+            conn.commit()
+            if alterados:
+                conn.execute("VACUUM")
+            return alterados
+        finally:
+            conn.close()
+
+    def _sanitizar_cifrado(self, caminho: str, alvos: Optional[set] = None) -> int:
+        temporario = os.path.join(self.pasta_backups(), f"sanear_{uuid.uuid4().hex}.tmp")
+        try:
+            seguranca.descriptografar_arquivo(caminho, temporario, self.backup_segredo)
+            alterados = self._sanitizar_arquivo(temporario, alvos)
+            if alterados:
+                seguranca.criptografar_arquivo(temporario, caminho, self.backup_segredo)
+            return alterados
+        finally:
+            self._remover_se_existe(temporario)
+
+    def sanitizar_backups(self) -> int:
+        """Remove os dados dos pacientes atendidos também dos BACKUPS desta pasta: sem isso,
+        as cópias antigas continuariam guardando nome e contato. Backups criptografados só
+        podem ser tratados com o PIN informado (depois de desbloquear). Retorna quantos
+        arquivos foram alterados. Cópias fora desta pasta (pen drive, e-mail) não são tocadas."""
+        try:
+            nomes = sorted(os.listdir(self.pasta_backups()))
+        except OSError:
+            return 0
+        alterados = 0
+        alvos = self._alvos_de_anonimizacao()
+        for nome in nomes:
+            if not nome.startswith(PREFIXOS_BACKUP) or not nome.endswith(EXTENSOES_BACKUP):
+                continue
+            caminho = os.path.join(self.pasta_backups(), nome)
+            try:
+                if nome.endswith(seguranca.EXTENSAO_CRIPTOGRAFADO):
+                    if self.backup_segredo and seguranca.criptografia_disponivel():
+                        alterados += bool(self._sanitizar_cifrado(caminho, alvos))
+                else:
+                    alterados += bool(self._sanitizar_arquivo(caminho, alvos))
+            except (OSError, ValueError, sqlite3.Error):
+                log.warning("Não foi possível anonimizar o backup %s.", nome, exc_info=True)
+        return alterados
 
     # ------------------------------------------------------------------
     # Backups
@@ -956,7 +1128,7 @@ class Database:
             origem.close()
             destino.close()
         self._inicializar()  # backups antigos podem não ter as colunas novas
-        self.sync_pos_restauracao()
+        self.sanitizar_backups()
 
     def restaurar_ultimo_backup_valido(self, segredo: Optional[str] = None) -> str:
         """Usado quando a checagem de integridade falha: guarda o arquivo danificado ao lado
@@ -1001,139 +1173,3 @@ class Database:
             origem = self.caminho + sufixo
             if os.path.exists(origem):
                 os.replace(origem, f"{self.caminho}.corrompido-{carimbo}{sufixo}")
-
-    # ------------------------------------------------------------------
-    # Sincronização com a nuvem (usado por nuvem/sincronizacao.py)
-    # ------------------------------------------------------------------
-    def sync_pendentes(self, limite: Optional[int] = None) -> List[dict]:
-        """Registros alterados que ainda não foram enviados (inclui a lixeira)."""
-        linhas = self._consultar(
-            f"SELECT {', '.join(SYNC_CAMPOS)} FROM solicitacoes "
-            "WHERE sujo = 1 AND uuid IS NOT NULL ORDER BY atualizado_em, id LIMIT ?",
-            (-1 if limite is None else int(limite),),
-        )
-        return [dict(zip(SYNC_CAMPOS, linha)) for linha in linhas]
-
-    def sync_remocoes(self, limite: Optional[int] = None) -> List[Tuple[str, str]]:
-        """Exclusões definitivas ainda não comunicadas: [(uuid, atualizado_em)]."""
-        return [tuple(l) for l in self._consultar(
-            "SELECT uuid, atualizado_em FROM remocoes ORDER BY atualizado_em LIMIT ?",
-            (-1 if limite is None else int(limite),))]
-
-    def sync_contar_pendentes(self) -> int:
-        return int(self._consultar(
-            "SELECT (SELECT COUNT(*) FROM solicitacoes WHERE sujo = 1) "
-            "     + (SELECT COUNT(*) FROM remocoes)")[0][0])
-
-    def sync_confirmar_envio(self, itens: Iterable[Tuple[str, str]]) -> None:
-        """Marca como enviados os (uuid, atualizado_em) informados. Se o registro
-        mudou durante o envio, ele continua pendente."""
-        conn = self._conectar()
-        try:
-            conn.executemany(
-                "UPDATE solicitacoes SET sujo = 0 WHERE uuid = ? AND atualizado_em = ?",
-                [tuple(i) for i in itens])
-            conn.commit()
-        finally:
-            conn.close()
-
-    def sync_confirmar_remocoes(self, itens: Iterable[Tuple[str, str]]) -> None:
-        conn = self._conectar()
-        try:
-            conn.executemany(
-                "DELETE FROM remocoes WHERE uuid = ? AND atualizado_em = ?",
-                [tuple(i) for i in itens])
-            conn.commit()
-        finally:
-            conn.close()
-
-    def sync_cursor(self) -> Optional[str]:
-        linhas = self._consultar("SELECT valor FROM meta WHERE chave = 'cursor_nuvem'")
-        return linhas[0][0] if linhas else None
-
-    def sync_definir_cursor(self, valor: Optional[str]) -> None:
-        if valor is None:
-            self._executar("DELETE FROM meta WHERE chave = 'cursor_nuvem'")
-        else:
-            self._executar("INSERT OR REPLACE INTO meta (chave, valor) "
-                           "VALUES ('cursor_nuvem', ?)", (valor,))
-
-    def sync_aplicar_remoto(self, r: dict) -> str:
-        """Aplica uma linha vinda da nuvem. Vale a alteração mais recente.
-
-        `r`: uuid, atualizado_em (formato UTC local), apagado, data_hora, nome,
-        contato, descricao, status, lembrete, prioridade, editado_em, excluido_em.
-        Retorna 'novo', 'atualizado', 'removido' ou 'ignorado'.
-        """
-        u, ts = r["uuid"], r["atualizado_em"]
-        conn = self._conectar()
-        try:
-            atual = conn.execute(
-                "SELECT id, atualizado_em FROM solicitacoes WHERE uuid = ?", (u,)
-            ).fetchone()
-            rem = conn.execute(
-                "SELECT atualizado_em FROM remocoes WHERE uuid = ?", (u,)).fetchone()
-            if rem and rem[0] >= ts:
-                return "ignorado"          # eu apaguei depois: a exclusão vence
-            if atual and (atual[1] or "") >= ts:
-                return "ignorado"          # a versão local é igual ou mais nova
-            if r.get("apagado"):
-                resultado = "ignorado"
-                if atual:
-                    conn.execute("DELETE FROM solicitacoes WHERE id = ?", (atual[0],))
-                    resultado = "removido"
-                conn.execute("DELETE FROM remocoes WHERE uuid = ?", (u,))
-                conn.commit()
-                return resultado
-            valores = (r["data_hora"], r["nome"], r.get("contato") or "", r["descricao"],
-                       r["status"], r.get("lembrete"), r.get("prioridade") or "Normal",
-                       r.get("editado_em"), r.get("excluido_em"), ts)
-            if atual:
-                conn.execute(
-                    "UPDATE solicitacoes SET data_hora = ?, nome_paciente = ?, contato = ?, "
-                    "descricao = ?, status = ?, lembrete = ?, prioridade = ?, "
-                    "editado_em = ?, excluido_em = ?, atualizado_em = ?, sujo = 0 "
-                    "WHERE id = ?", valores + (atual[0],))
-                resultado = "atualizado"
-            else:
-                conn.execute(
-                    "INSERT INTO solicitacoes (data_hora, nome_paciente, contato, "
-                    "descricao, status, lembrete, prioridade, editado_em, excluido_em, "
-                    "atualizado_em, uuid, sujo) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)",
-                    valores + (u,))
-                resultado = "novo"
-            conn.execute("DELETE FROM remocoes WHERE uuid = ?", (u,))
-            conn.commit()
-            return resultado
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-
-    def sync_resetar(self) -> None:
-        """Ao desconectar: esquece o ponto de sincronização e marca tudo como
-        pendente, para que uma nova conexão (talvez em outra conta) envie tudo."""
-        conn = self._conectar()
-        try:
-            conn.execute("UPDATE solicitacoes SET sujo = 1")
-            conn.execute("DELETE FROM remocoes")
-            conn.execute("DELETE FROM meta WHERE chave = 'cursor_nuvem'")
-            conn.commit()
-        finally:
-            conn.close()
-
-    def sync_pos_restauracao(self) -> None:
-        """Depois de restaurar um backup, o que está aqui passa a valer: todos os
-        registros são reenviados como 'mais novos' e o que estava só na nuvem
-        não volta sozinho."""
-        agora = agora_utc()
-        conn = self._conectar()
-        try:
-            conn.execute("UPDATE solicitacoes SET sujo = 1, atualizado_em = ?", (agora,))
-            conn.execute("DELETE FROM remocoes")
-            conn.execute("INSERT OR REPLACE INTO meta (chave, valor) "
-                         "VALUES ('cursor_nuvem', ?)", (agora,))
-            conn.commit()
-        finally:
-            conn.close()

@@ -28,6 +28,9 @@ def main(argv=None) -> None:
     _identificar_aplicativo()
     argv = sys.argv[1:] if argv is None else argv
 
+    if "--verificar-conexao" in argv:          # para a TI / Agendador de Tarefas: sem janela
+        sys.exit(verificar_conexao())
+
     # Uma janela só: com "Iniciar com o Windows", é fácil abrir o programa duas vezes.
     from anotacoes.nucleo import instancia
     if not instancia.adquirir():
@@ -51,3 +54,19 @@ def _avisar_ja_aberto() -> None:
         raiz.destroy()
     except Exception:
         log.debug("Falha ignorada em _avisar_ja_aberto()", exc_info=True)
+
+
+def verificar_conexao() -> int:
+    """Testa pasta de atualização, certificados e GitHub e imprime o resultado.
+    Código de saída: 0 = tudo certo (ou apenas avisos), 1 = algum teste falhou."""
+    from anotacoes.nucleo import diagnostico
+    from anotacoes.nucleo.configuracao import origens_de_atualizacao
+
+    o = origens_de_atualizacao()
+    marcas = {diagnostico.OK: "[ OK ]", diagnostico.AVISO: "[AVISO]",
+              diagnostico.ERRO: "[ERRO]", diagnostico.PULADO: "[ -- ]"}
+    falhou = False
+    for r in diagnostico.verificar_tudo(o["repositorio"], o["pasta"], o["github"]):
+        print(f"{marcas.get(r.estado, '[?]')} {r.nome}: {r.mensagem}")
+        falhou = falhou or r.estado == diagnostico.ERRO
+    return 1 if falhou else 0

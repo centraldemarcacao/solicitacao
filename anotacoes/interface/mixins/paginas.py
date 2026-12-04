@@ -67,6 +67,11 @@ class PaginasExtrasMixin:
             self.toast.mostrar("Este registro não está mais disponível.", "aviso")
             self.atualizar_tudo()
             return
+        if reg["status"] == "Atendida":
+            self.toast.mostrar(
+                "Registro atendido já foi anonimizado (LGPD) e não pode ser editado. "
+                "Para reaproveitá-lo, marque como pendente.", "aviso", 6000)
+            return
 
         janela = ctk.CTkToplevel(self, fg_color=T.CARD)
         janela.title(f"Editar solicitação nº {reg['id']}")

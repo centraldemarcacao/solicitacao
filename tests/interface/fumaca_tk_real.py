@@ -99,36 +99,14 @@ def main() -> int:
     fluxo._reordenar(10_000)
     passo("Modelos: balões quebram e voltam conforme a largura")
 
-    # Painel: aba de administração com dados de mentira (sem rede)
-    from anotacoes.nuvem import painel as _pn
+    # Painel: números locais
     app.mostrar_pagina("painel")
-    app._painel_papel = _pn.PAPEL_ADMIN
-    app._aplicar_papel()
-    app._preencher_admin(
-        [_pn.UsuarioPainel("u1", "eu@x.com", "admin", True, "-", "-", 3, 1, 2, 0, "-"),
-         _pn.UsuarioPainel("u2", "ana@x.com", "usuario", False, "-", "-", 0, 0, 0, 0, "-")],
-        [_pn.AcaoAuditoria("-", "eu@x.com", "ativar_acesso", "ana@x.com", "")])
-    app._trocar_aba_painel("Administração")
     processar(app)
-    assert app._aba_admin.winfo_ismapped(), "aba Administração não apareceu"
-    app.tabela_painel.tree.selection_set("u2")
-    processar(app)
-    assert app.btn_painel_acesso.cget("text") == "Ativar acesso"
-    passo("painel: aba Administração e seleção de conta")
-    from anotacoes.interface.widgets import DialogoNovoUsuario
-    dlg = DialogoNovoUsuario(app, app._validar_novo_usuario, lambda: "GeradaForte99")
-    processar(app)
-    dlg._gerar_senha()
-    dlg.ent_email.insert(0, "ana@x.com")
-    dlg._confirmar()
-    processar(app)
-    assert dlg.resultado and dlg.resultado["senha"] == "GeradaForte99"
-    passo("painel: janela Novo usuário")
-    app._painel_papel = None
-    app._aplicar_papel()
+    assert app.paginas["painel"].winfo_ismapped(), "painel não apareceu"
+    passo("painel: página de números locais")
     app.mostrar_pagina("novo")
 
-    for atalho, aba in (("backup", "_aba_backup"), ("nuvem", "_aba_nuvem")):
+    for atalho, aba in (("backup", "_aba_backup"),):
         app.mostrar_pagina(atalho)
         processar(app)
         assert getattr(app, aba).winfo_ismapped(), f"aba {atalho} em Configurações não apareceu"

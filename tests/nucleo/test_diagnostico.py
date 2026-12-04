@@ -49,35 +49,6 @@ class T(unittest.TestCase):
         r = self._github(side_effect=updater.ErroAtualizacao("Repositório de atualizações não configurado."))
         self.assertIn("não configurado", r.mensagem)
 
-    # --- Supabase ---------------------------------------------------------------
-    def test_supabase_nao_configurado_e_pulado(self):
-        self.assertEqual(d.testar_supabase(None, None).estado, d.PULADO)
-        self.assertEqual(d.testar_supabase("https://x.supabase.co", "").estado, d.PULADO)
-
-    def _supabase(self, efeito):
-        with mock.patch("urllib.request.urlopen", **efeito):
-            return d.testar_supabase("https://abc.supabase.co/", "chave-secreta")
-
-    def test_supabase_resultados(self):
-        ok = mock.MagicMock()
-        self.assertEqual(self._supabase({"return_value": ok}).estado, d.OK)
-        self.assertEqual(self._supabase({"side_effect": urllib.error.HTTPError("u", 401, "x", {}, None)}).estado, d.AVISO)
-        self.assertEqual(self._supabase({"side_effect": urllib.error.HTTPError("u", 500, "x", {}, None)}).estado, d.ERRO)
-        cert = urllib.error.URLError(ssl.SSLCertVerificationError(1, "x"))
-        self.assertIn("Importar certificado", self._supabase({"side_effect": cert}).mensagem)
-        self.assertEqual(self._supabase({"side_effect": OSError("sem rede")}).estado, d.ERRO)
-
-    def test_supabase_usa_ssl_verificado_e_nao_vaza_a_chave(self):
-        visto = {}
-        def fake(req, timeout=0, context=None):
-            visto["ctx"], visto["url"] = context, req.full_url
-            return mock.MagicMock()
-        with mock.patch("urllib.request.urlopen", fake):
-            r = d.testar_supabase("https://abc.supabase.co/", "chave-secreta")
-        self.assertEqual(visto["ctx"].verify_mode, ssl.CERT_REQUIRED)
-        self.assertTrue(visto["url"].endswith("/auth/v1/health"))
-        self.assertNotIn("chave-secreta", r.mensagem)
-
     # --- informações ------------------------------------------------------------
     def test_ultima_linha(self):
         with tempfile.TemporaryDirectory() as t:

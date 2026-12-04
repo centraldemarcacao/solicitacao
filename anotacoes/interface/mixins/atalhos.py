@@ -91,6 +91,22 @@ class AtalhosMixin:
         self._pilha_desfazer.append((tipo, dados, descricao))
         del self._pilha_desfazer[:-LIMITE_DESFAZER]
 
+    def esquecer_desfazer(self, ids) -> None:
+        """Tira da pilha de desfazer tudo o que se refere a estes registros. Usado quando eles
+        são anonimizados (LGPD): a pilha guarda nome e contato antigos na memória, e desfazer
+        traria o paciente de volta."""
+        ids = set(int(i) for i in ids)
+        restante = []
+        for tipo, dados, descricao in self._pilha_desfazer:
+            if tipo == "edicao" and dados.get("id") in ids:
+                continue
+            if tipo == "status":
+                dados = {rid: st for rid, st in dados.items() if rid not in ids}
+                if not dados:
+                    continue
+            restante.append((tipo, dados, descricao))
+        self._pilha_desfazer[:] = restante
+
     def desfazer(self) -> bool:
         if not self._pilha_desfazer:
             self.toast.mostrar("Não há nada para desfazer.", "aviso")

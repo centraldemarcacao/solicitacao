@@ -1,8 +1,8 @@
 """
 primeiro_uso.py
 ---------------
-Assistente de boas-vindas, mostrado uma vez em instalação nova: começar do zero, entrar pela
-nuvem (já uso em outro computador) ou restaurar um backup. Regras em nucleo/preferencias.py.
+Assistente de boas-vindas, mostrado uma vez em instalação nova: começar do zero ou restaurar
+um backup. Regras em nucleo/preferencias.py.
 """
 
 import logging
@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 
 
 class DialogoBoasVindas(ctk.CTkToplevel):
-    """`ao_escolher(opcao)`: "zero", "nuvem" ou "backup"."""
+    """`ao_escolher(opcao)`: "zero" ou "backup"."""
 
     def __init__(self, pai, pasta_dados: str, ao_escolher) -> None:
         super().__init__(pai, fg_color=T.CARD)
@@ -26,7 +26,7 @@ class DialogoBoasVindas(ctk.CTkToplevel):
         self._escolhido = False
         self.title("Bem-vindo")
         self.resizable(False, False)
-        centralizar(self, pai, 540, 520)
+        centralizar(self, pai, 540, 440)
         self.transient(pai)
         self.protocol("WM_DELETE_WINDOW", lambda: self._escolher("zero"))
 
@@ -41,16 +41,14 @@ class DialogoBoasVindas(ctk.CTkToplevel):
 
         self.btn_zero = self._opcao(
             corpo, "Começar do zero", "Primeira vez neste programa.", "zero", destaque=True)
-        self.btn_nuvem = self._opcao(
-            corpo, "Já uso em outro computador",
-            "Entre com seu e-mail e senha para trazer seus registros da nuvem.", "nuvem")
         self.btn_backup = self._opcao(
             corpo, "Restaurar um backup",
             "Escolha um arquivo de backup (.db ou .dbx), de um pendrive ou da pasta de backups.",
             "backup")
         alinhar_esquerda(ctk.CTkLabel(
-            corpo, text=f"Seus dados ficam em:\n{pasta_dados}\nEssa pasta não depende de onde o "
-                        "programa está: mover ou atualizar o programa não apaga nada.",
+            corpo, text=f"Seus dados ficam SOMENTE neste computador, em:\n{pasta_dados}\n"
+                        "Essa pasta não depende de onde o programa está: mover ou atualizar o "
+                        "programa não apaga nada. Solicitações atendidas são anonimizadas (LGPD).",
             font=fonte(12), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=470,
         )).pack(anchor="w", pady=(14, 0))
 
@@ -90,7 +88,7 @@ class PrimeiroUsoMixin:
         except Exception:
             log.warning("Falha ao contar registros no primeiro uso", exc_info=True)
             return
-        if not regras.deve_mostrar_primeiro_uso(False, total, self.nuvem_conectada(), self.seguranca.ativa):
+        if not regras.deve_mostrar_primeiro_uso(False, total, self.seguranca.ativa):
             self._concluir_primeiro_uso()          # instalação já em uso: nunca mostrar
             return
         if minimizado:
@@ -109,9 +107,7 @@ class PrimeiroUsoMixin:
 
     def _ao_escolher_inicio(self, opcao: str) -> None:
         self._concluir_primeiro_uso()
-        if opcao == "nuvem":
-            self.mostrar_pagina("nuvem")
-        elif opcao == "backup":
+        if opcao == "backup":
             self.mostrar_pagina("backup")
             self.restaurar_de_arquivo()
         else:

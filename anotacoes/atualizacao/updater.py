@@ -1,10 +1,15 @@
 """
 updater.py
 ----------
-Atualização automática pelo GitHub Releases (somente biblioteca padrão).
+Atualização automática (somente biblioteca padrão), por DUAS origens:
 
-Fluxo: consulta a última versão publicada -> baixa o novo .exe -> confere o
-SHA-256 -> troca o arquivo quando o programa fecha -> reabre já atualizado.
+  * PASTA DE REDE (recomendada em hospital): a TI copia `Anotacoes.exe`, `SHA256.txt` e
+    `versao.json` para uma pasta compartilhada; nenhum certificado nem internet é preciso.
+  * GitHub Releases (HTTPS): exige conexão e, em redes que inspecionam o tráfego, o
+    certificado da instituição (veja nucleo/certificados.py).
+
+Fluxo: consulta a última versão -> baixa/copia o novo .exe -> confere o SHA-256 -> troca o
+arquivo quando o programa fecha -> reabre já atualizado.
 Os dados (pasta "dados") nunca são tocados.
 """
 
@@ -26,6 +31,7 @@ log = logging.getLogger(__name__)
 NOME_EXE = "Anotacoes.exe"
 NOME_EXE_ANTIGO = "AnotacoesHospitalares.exe"   # nome até a v2.11.x; segue publicado, igual
 NOME_HASH = "SHA256.txt"
+NOME_VERSAO = "versao.json"           # só na pasta de rede: {"versao": "3.0.0", "notas": "..."}
 HOSTS_PERMITIDOS = ("github.com", "githubusercontent.com")
 LIMITE_TAMANHO = 300 * 1024 * 1024   # recusa arquivos absurdamente grandes
 
@@ -41,6 +47,7 @@ class InfoAtualizacao:
     url_exe: str
     url_hash: str
     tamanho: int
+    origem: str = "github"      # "github" (URLs https) ou "pasta" (caminhos de arquivo)
 
 
 def versao_para_tupla(texto: str) -> tuple:
@@ -92,6 +99,35 @@ def buscar_ultima(repositorio: str, timeout: float = 8) -> "InfoAtualizacao | No
     return interpretar_release(dados)
 
 
+def buscar_atualizacao(pasta: str = "", repositorio: str = "", usar_github: bool = True,
+                       timeout: float = 8) -> "InfoAtualizacao | None":
+    """Procura a versão mais nova nas origens configuradas: primeiro a PASTA DE REDE (sem
+    internet nem certificado), depois o GitHub. Devolve a primeira versão encontrada, None se
+    as origens responderam mas não há versão publicada, e levanta ErroAtualizacao (com o
+    motivo de cada origem) só se NENHUMA pôde ser consultada."""
+    erros = []
+    consultou = False
+    if pasta:
+        try:
+            info = buscar_na_pasta(pasta)
+            consultou = True
+            if info:
+                return info
+        except ErroAtualizacao as exc:
+            erros.append(str(exc))
+    if usar_github and repositorio:
+        try:
+            info = buscar_ultima(repositorio, timeout)
+            consultou = True
+            if info:
+                return info
+        except ErroAtualizacao as exc:
+            erros.append(str(exc))
+    if consultou:
+        return None
+    raise ErroAtualizacao(" / ".join(erros) or "Nenhuma origem de atualização configurada.")
+
+
 def interpretar_release(dados: dict) -> "InfoAtualizacao | None":
     assets = {a.get("name"): a for a in dados.get("assets", []) if isinstance(a, dict)}
     exe = assets.get(NOME_EXE) or assets.get(NOME_EXE_ANTIGO)
@@ -108,9 +144,41 @@ def interpretar_release(dados: dict) -> "InfoAtualizacao | None":
     )
 
 
+def buscar_na_pasta(pasta: str) -> "InfoAtualizacao | None":
+    """Versão publicada numa pasta de rede/local, ou None se a pasta não tiver uma versão
+    completa (versao.json + Anotacoes.exe + SHA256.txt). ErroAtualizacao se a pasta estiver
+    inacessível ou o versao.json for inválido."""
+    if not pasta or not os.path.isdir(pasta):
+        raise ErroAtualizacao(f"A pasta de atualização não está acessível: {pasta or '(vazia)'}")
+    arq_versao = os.path.join(pasta, NOME_VERSAO)
+    if not os.path.isfile(arq_versao):
+        return None
+    try:
+        with open(arq_versao, "r", encoding="utf-8-sig") as f:
+            dados = json.load(f)
+        versao = str(dados["versao"]).strip()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ErroAtualizacao(f"{NOME_VERSAO} inválido na pasta de atualização.") from exc
+    exe = next((os.path.join(pasta, n) for n in (NOME_EXE, NOME_EXE_ANTIGO)
+                if os.path.isfile(os.path.join(pasta, n))), None)
+    arq_hash = os.path.join(pasta, NOME_HASH)
+    if not (exe and os.path.isfile(arq_hash) and versao_para_tupla(versao)):
+        return None
+    return InfoAtualizacao(versao=versao.lstrip("vV"), notas=str(dados.get("notas") or "").strip(),
+                           url_exe=exe, url_hash=arq_hash, tamanho=os.path.getsize(exe),
+                           origem="pasta")
+
+
 def _hash_esperado(info: InfoAtualizacao, timeout: float) -> str:
-    with _abrir(info.url_hash, timeout) as r:
-        texto = r.read(4096).decode("utf-8", "ignore")
+    if info.origem == "pasta":
+        try:
+            with open(info.url_hash, "rb") as f:
+                texto = f.read(4096).decode("utf-8", "ignore")
+        except OSError as exc:
+            raise ErroAtualizacao(f"Não foi possível ler o {NOME_HASH}: {exc}") from exc
+    else:
+        with _abrir(info.url_hash, timeout) as r:
+            texto = r.read(4096).decode("utf-8", "ignore")
     achado = re.search(r"\b[0-9a-fA-F]{64}\b", texto)
     if not achado:
         raise ErroAtualizacao("Assinatura SHA-256 ausente na publicação.")
@@ -128,8 +196,15 @@ def baixar(info: InfoAtualizacao, pasta: str, progresso=None, cancelar=None,
     sha = hashlib.sha256()
     baixados = 0
     try:
-        with _abrir(info.url_exe, timeout) as r, open(parcial, "wb") as f:
-            total = int(r.headers.get("Content-Length") or info.tamanho or 0)
+        if info.origem == "pasta":
+            try:
+                fonte = open(info.url_exe, "rb")
+            except OSError as exc:
+                raise ErroAtualizacao(f"Não foi possível ler o arquivo da pasta de rede: {exc}") from exc
+        else:
+            fonte = _abrir(info.url_exe, timeout)
+        with fonte as r, open(parcial, "wb") as f:
+            total = int(getattr(r, "headers", {}).get("Content-Length") or info.tamanho or 0)
             while True:
                 if cancelar is not None and cancelar.is_set():
                     raise ErroAtualizacao("Atualização cancelada.")

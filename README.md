@@ -2,7 +2,7 @@
 
 Aplicativo desktop para **Windows** que registra solicitações de atendimento (pacientes, clientes…)
 de forma rápida: formulário simples, histórico pesquisável, status, lembretes de retorno, lixeira,
-backups automáticos e, se quiser, cópia na nuvem. Feito em Python com CustomTkinter e SQLite, e
+backups automáticos e **anonimização LGPD** ao marcar como atendida. Os dados ficam só no computador. Feito em Python com CustomTkinter e SQLite, e
 entregue como um único `.exe` que se atualiza sozinho.
 
 ## Funcionalidades
@@ -14,17 +14,16 @@ entregue como um único `.exe` que se atualiza sozinho.
 * **Lixeira** (30 dias) e **Backup** automático/manual com restauração.
 * **Banco protegido**: modo WAL e checagem de integridade ao abrir; se o arquivo estiver danificado, o programa oferece restaurar o último backup íntegro (o arquivo ruim é guardado, não apagado).
 * **Desfazer** (Ctrl+Z), atalhos de teclado (F1 mostra todos) e tema claro/escuro.
-* **Painel de controle**: números pessoais para todos e gestão de contas (ativar/desativar, papéis) para administradores, sem expor dados de pacientes.
-* **Nuvem (opcional)**: sincronização com Supabase gratuito, com uso offline. O administrador cria e troca senhas
-  de usuários sem abrir o painel (`anotacoes/nuvem/admin.py`; veja `docs/nuvem-supabase.md`).
+* **Anonimização (LGPD)**: ao marcar como *Atendida*, nome, contato e dados pessoais da descrição são apagados de forma irreversível (veja `docs/LGPD.md`).
+* **Sem nuvem**: nenhum dado sai do computador (sem Supabase nem contas).
 * **Alertas de pausa**: avisos às 14:40 (NR 17), 17:00 (lanche) e 18:10 (NR 17); horários editáveis e liga/desliga no sino do menu (Ctrl + L).
 * **Segurança (opcional)**: PIN/senha, bloqueio por inatividade (Ctrl + B bloqueia na hora) e backups criptografados (AES-256). Veja `docs/personalizar-e-seguranca.md`.
 * **Iniciar com o Windows**, minimizado, para os alertas de pausa não dependerem de abrir o programa.
-* **Configurações** (engrenagem do menu, Ctrl + ,): segurança e **diagnóstico** (versão, pastas e teste de conexão com GitHub e Supabase).
+* **Configurações** (engrenagem do menu, Ctrl + ,): segurança e **diagnóstico** (versão, pastas e verificação de certificados e das origens de atualização).
 * **Modelos de descrição**: frases prontas para pedidos frequentes, com um clique.
 * **Instalador** (na página Releases) com atalhos na Área de Trabalho e no Menu Iniciar, e **assistente de boas-vindas** na primeira abertura.
 * **Personalizar**: nome, subtítulo e logo por computador.
-* **Atualização automática** pelo GitHub Releases, com conferência SHA-256.
+* **Atualização automática** por **pasta de rede** (sem internet nem certificado) ou GitHub Releases, com conferência SHA-256.
 
 ## Estrutura do repositório
 
@@ -36,7 +35,9 @@ entregue como um único `.exe` que se atualiza sozinho.
 │   ├── theme.py               #   marca, versão e paleta de cores
 │   ├── caminhos.py            #   pastas do programa, dados e recursos
 │   ├── nucleo/                #   regras e dados (sem interface)
-│   │   ├── database.py        #     SQLite, lixeira, backups, gatilhos de sincronização
+│   │   ├── database.py        #     SQLite, lixeira, backups, anonimização
+│   │   ├── lgpd.py            #     regras de anonimização
+│   │   ├── configuracao.py    #     configuracao.json da instituição
 │   │   ├── util.py            #     validações e formatação
 │   │   ├── preferencias.py    #     preferências do usuário e regra do assistente de primeiro uso
 │   │   ├── pausas.py          #     horários dos alertas de pausa
@@ -46,29 +47,22 @@ entregue como um único `.exe` que se atualiza sozinho.
 │   │   ├── inicializacao.py   #     iniciar com o Windows
 │   │   ├── instancia.py       #     uma janela só (mutex)
 │   │   ├── diagnostico.py     #     informações e teste de conexão
-│   │   ├── certificados.py    #     HTTPS: certificados do Windows e ca-extra.pem
+│   │   ├── certificados.py    #     HTTPS: Windows, certifi, pasta de certificados
 │   │   ├── exportar.py        #     CSV e página de impressão
 │   │   ├── registro_log.py    #     erros.log com rotação
 │   │   └── identidade.py      #     nome, subtítulo, logo e ícone
-│   ├── nuvem/                 #   Supabase (sem interface)
-│   │   ├── cliente.py         #     login, cadastro e API REST
-│   │   ├── admin.py           #     administração de usuários (chave secreta; só em linha de comando: python -m anotacoes.nuvem.admin)
-│   │   ├── painel.py          #     painel de controle (funções painel_* do Supabase)
-│   │   ├── sincronizacao.py   #     motor de sincronização
-│   │   └── sql.py             #     SQL de configuração
 │   ├── atualizacao/
 │   │   └── updater.py         #   atualização automática (GitHub Releases)
 │   └── interface/             #   telas (CustomTkinter)
 │       ├── janela.py          #     janela principal
 │       ├── widgets.py, icons.py
-│       └── mixins/            #     uma área por arquivo (resumo, páginas, nuvem…)
+│       └── mixins/            #     uma área por arquivo (resumo, páginas…)
 ├── tests/                     # testes (espelha o pacote)
 ├── assets/                    # ícone e logo
-├── supabase/                  # setup.sql (tabela e segurança da nuvem) e painel.sql (painel de controle)
 ├── installer/anotacoes.iss    # script do instalador (Inno Setup, usado pelo Actions)
-├── scripts/build.bat          # gera o .exe no seu computador
-├── docs/                      # guias (nuvem, arquitetura, publicar versão, personalizar e segurança)
-├── .github/workflows/         # ci.yml (testes), release.yml (testa, gera o .exe e publica a Release a cada push em main) e papel-nuvem.yml (define administrador sem terminal)
+├── scripts/                   # build.bat (.exe) e preparar_pacote.py (pacote da equipe / pasta de rede)
+├── docs/                      # guias (equipe, LGPD, conexão segura, arquitetura, publicar versão)
+├── .github/workflows/         # ci.yml (testes), release.yml (testa, gera o .exe e publica a Release a cada push em main)
 ├── .github/dependabot.yml     # atualizações das dependências fixadas
 ├── CHANGELOG.md               # histórico de versões
 ├── requirements.txt           # dependências de execução
@@ -96,7 +90,7 @@ A simulação valida widgets e fluxos, mas não a aparência; confira o visual n
 ## Gerar o `.exe`
 * **No GitHub (recomendado):** **cada envio para `main` publica uma Release sozinho**: roda os testes e a
   verificação da interface (**todos obrigatórios**) e, só se passarem, gera o `.exe`, o instalador e o
-  `SHA256.txt` e os publica em **Releases** (versão `2.13.N`, que sobe a cada envio); os programas
+  `SHA256.txt` e os publica em **Releases** (versão `3.0.N`, que sobe a cada envio); os programas
   instalados se atualizam sozinhos. Envios que mudam só documentação (`*.md`, `docs/`) não publicam.
   Pull requests rodam só os testes. Para só baixar um `.exe` de teste, use **Actions > Publicar versão (.exe)
   > Run workflow** (não cria Release). Veja [docs/publicar-versao.md](docs/publicar-versao.md).
@@ -106,16 +100,18 @@ A simulação valida widgets e fluxos, mas não a aparência; confira o visual n
 Copie `Anotacoes.exe` para uma pasta com permissão de gravação (Documentos, Área de
 Trabalho). Os dados (banco, backups e preferências) ficam em
 `%LOCALAPPDATA%\AnotacoesHospitalares`, uma pasta fixa do usuário: não dependem de onde o `.exe`
-está. Se já havia uma pasta `dados` ao lado do `.exe`, ela é copiada para lá sozinha. **Copie essa pasta de vez em quando para um pen drive ou nuvem pessoal.**
+está. Se já havia uma pasta `dados` ao lado do `.exe`, ela é copiada para lá sozinha. **Copie essa pasta de vez em quando para um pen drive. Não use nuvem pública (LGPD).**
 
 Atalhos principais: `Ctrl+N` novo · `Ctrl+S` salvar · `Ctrl+F` buscar · `F2` editar ·
 `Delete` excluir · `Ctrl+Z` desfazer · `Ctrl+E` exportar · `Ctrl+P` imprimir · `Ctrl+T` tema ·
 `F1` lista de atalhos.
 
 ## Documentação
-* [Arquitetura](docs/arquitetura.md): camadas, dados, sincronização, convenções.
+* **[Guia da equipe](docs/GUIA_EQUIPE.md): instalar, configurar e atualizar (comece por aqui).**
+* [LGPD](docs/LGPD.md): anonimização, garantias e limites.
+* [Conexão segura](docs/CONEXAO_SEGURA.md): certificados e atualização sem parar.
+* [Arquitetura](docs/arquitetura.md): camadas, dados, convenções.
 * [Publicar uma versão](docs/publicar-versao.md): tag, Release e atualização automática.
-* [Nuvem (Supabase)](docs/nuvem-supabase.md): configuração e cuidados.
 * [Personalizar nome, logo e ícone](docs/personalizar-e-seguranca.md).
 * [Histórico de versões](CHANGELOG.md).
 
@@ -124,10 +120,10 @@ Registros podem conter **dados pessoais sensíveis**. Antes de usar em produçã
 * obtenha autorização da TI e do responsável pela LGPD da instituição;
 * restrinja o acesso à pasta `dados` e use criptografia de disco (BitLocker);
 * defina política de backup e retenção conforme as normas da instituição;
-* a nuvem é opcional: só conecte se a instituição permitir guardar esses dados fora do computador;
+* os dados nunca saem do computador; faça backups só em locais aprovados;
 * o programa é um bloco de anotações e **não substitui** o prontuário oficial;
 * o repositório é público (necessário para a atualização automática): **nunca** envie a pasta
-  `dados` ou o `nuvem.json` (ambos estão no `.gitignore`).
+  `dados`, o `configuracao.json` ou `certificados/` (estão no `.gitignore`).
 
 ## Problemas comuns
 | Sintoma | Solução |

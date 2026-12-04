@@ -8,7 +8,7 @@ Estrutura:
   - Novo registro: formulário com validação + resumo e últimos registros.
   - Histórico: indicadores, busca, filtro, tabela e ações
     (marcar como atendida/pendente, detalhes, editar, excluir).
-  - Lixeira, Backup, edição, Nuvem, Resumo, alertas de pausa etc.: veja interface/mixins/.
+  - Lixeira, Backup, edição, Resumo, alertas de pausa etc.: veja interface/mixins/.
 
 Nome e logotipo: botão de lápis no menu lateral (veja mixins/identidade.py).
 Cores e fonte: veja anotacoes/theme.py.
@@ -34,7 +34,6 @@ from anotacoes.interface.mixins.configuracoes import ConfiguracoesMixin
 from anotacoes.interface.mixins.exportacao import ExportacaoMixin
 from anotacoes.interface.mixins.identidade import IdentidadeMixin
 from anotacoes.interface.mixins.modelos import ModelosMixin
-from anotacoes.interface.mixins.nuvem import NuvemMixin
 from anotacoes.interface.mixins.paginas import PaginasExtrasMixin
 from anotacoes.interface.mixins.painel import PainelMixin
 from anotacoes.interface.mixins.pausas import PausasMixin
@@ -96,7 +95,6 @@ PAG_NOVO = "novo"
 PAG_HIST = "historico"
 PAG_LIXO = "lixeira"
 PAG_BACKUP = "backup"       # sem página própria: é uma aba de Configurações
-PAG_NUVEM = "nuvem"         # idem
 PAG_PAINEL = "painel"
 PAG_CONFIG = "config"       # sem item no menu: abre pela engrenagem do rodapé (Ctrl + ,)
 
@@ -122,7 +120,7 @@ COLUNAS_ORDENAVEIS = ("urgente", "data_hora", "nome", "contato", "descricao", "r
 
 
 class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
-          NuvemMixin, PainelMixin, IdentidadeMixin, PaginasExtrasMixin, PausasMixin, BloqueioMixin,
+          PainelMixin, IdentidadeMixin, PaginasExtrasMixin, PausasMixin, BloqueioMixin,
           ConfiguracoesMixin, ModelosMixin, PrimeiroUsoMixin, ctk.CTk):
     def __init__(self, minimizado: bool = False) -> None:
         ctk.set_appearance_mode("light")
@@ -150,7 +148,10 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         try:
             caminho_db = caminho_banco()
             registro_log.configurar(os.path.dirname(caminho_db))
-            self.db = Database(caminho_db)
+            # Preferências (tema, janela, ordenação, filtros, privacidade): ao lado do banco.
+            self.prefs = Preferencias(os.path.join(os.path.dirname(caminho_db),
+                                                   "preferencias.json"))
+            self.db = Database(caminho_db, modo_descricao=self.prefs.lgpd_modo_descricao)
         except Exception as exc:
             log.error("Não foi possível abrir o banco de dados", exc_info=True)
             messagebox.showerror(
@@ -170,9 +171,6 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.title(titulo_completo())
         self._aplicar_icone_janela()
 
-        # Preferências (tema, janela, ordenação e filtros) ficam ao lado do banco.
-        self.prefs = Preferencias(os.path.join(os.path.dirname(self.db.caminho),
-                                               "preferencias.json"))
         T.aplicar_tema(self.prefs.get("tema", "claro"))
         self.configure(fg_color=T.FUNDO)
         self._restaurar_janela()
@@ -192,6 +190,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         aviso_inicial = None
         try:
             self.db.limpar_lixeira_antiga()
+            self.db.sanitizar_backups()      # LGPD: backups antigos sem dados de atendidos
             self.db.backup_automatico()
         except Exception as exc:
             aviso_inicial = f"Não foi possível criar o backup automático: {exc}"
@@ -199,7 +198,6 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        self._iniciar_nuvem()
         self._construir_interface()
         self._restaurar_filtros()
         self._iniciar_atalhos()
@@ -637,9 +635,9 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.toast = Notificacao(self.area)
 
     def mostrar_pagina(self, chave: str) -> None:
-        if chave in (PAG_BACKUP, PAG_NUVEM):      # agora são abas de Configurações
+        if chave == PAG_BACKUP:                   # é uma aba de Configurações
             self.mostrar_pagina(PAG_CONFIG)
-            self.abrir_aba_config("Backup" if chave == PAG_BACKUP else "Nuvem")
+            self.abrir_aba_config("Backup")
             return
         for k, pagina in self.paginas.items():
             if k == chave:
@@ -1411,25 +1409,78 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         return [int(i) for i in self.tabela.selecionados()]
 
     def _definir_status(self, ids: list, novo_status: str) -> None:
+        atendida = novo_status == STATUS_ATENDIDA
+        # só o que realmente muda de status (e ainda existe)
         anteriores = {}
         for rid in ids:
             antigo = self.db.obter(rid)
-            if antigo:
+            if antigo and antigo[5] != novo_status:
                 anteriores[rid] = antigo[5]
-        if anteriores:
+        if not anteriores:
+            self.toast.mostrar(
+                "Esse registro já está " + ("atendido." if atendida else "pendente.")
+                if len(ids) == 1 else
+                "Os registros selecionados já estão " + ("atendidos." if atendida else "pendentes."),
+                "aviso")
+            return
+        alvos = list(anteriores)
+        if atendida:
+            if not self._confirmar_anonimizacao(len(alvos)):
+                return
+        elif self._algum_anonimizado(alvos) and not self._confirmar_reabertura(len(alvos)):
+            return
+
+        if atendida:
+            # Anonimizar não tem volta: nada de Ctrl + Z que "restaure" o paciente, e o que
+            # a pilha de desfazer guarda na memória sobre esses registros é esquecido.
+            self.esquecer_desfazer(alvos)
+        else:
             self.registrar_desfazer(
                 "status", anteriores,
                 "mudança de status" if len(anteriores) == 1 else "mudança de status em lote")
-        for rid in ids:
-            self.db.atualizar_status(rid, novo_status)
+        try:
+            self.db.atualizar_status_varios(alvos, novo_status)
+        except Exception as exc:
+            log.error("Falha ao alterar o status", exc_info=True)
+            self.toast.mostrar(f"Não foi possível alterar o status: {exc}", "erro", 6000)
+            self.atualizar_tudo()
+            return
         self.atualizar_tudo()
-        atendida = novo_status == STATUS_ATENDIDA
-        if len(ids) == 1:
-            texto = f"Registro marcado como {'atendido' if atendida else 'pendente'}."
+        if atendida:
+            texto = (f"{plural(len(alvos), 'registro atendido', 'registros atendidos')} e "
+                     f"anonimizado{'s' if len(alvos) > 1 else ''} (LGPD).")
+        elif len(alvos) == 1:
+            texto = "Registro marcado como pendente."
         else:
-            texto = (f"{len(ids)} registros marcados como "
-                     f"{'atendidos' if atendida else 'pendentes'}.")
-        self.toast.mostrar(texto, "sucesso" if atendida else "aviso")
+            texto = f"{len(alvos)} registros marcados como pendentes."
+        self.toast.mostrar(texto, "sucesso" if atendida else "aviso", 5000 if atendida else 3500)
+
+    def _algum_anonimizado(self, ids) -> bool:
+        for rid in ids:
+            detalhe = self.db.obter_detalhado(rid)
+            if detalhe and detalhe.get("anonimizado_em"):
+                return True
+        return False
+
+    def _confirmar_anonimizacao(self, quantidade: int) -> bool:
+        """Aviso antes de marcar como Atendida: a anonimização (LGPD) é definitiva."""
+        return DialogoConfirmacao.perguntar(
+            self, "Marcar como atendida?",
+            plural(quantidade, "solicitação selecionada", "solicitações selecionadas"),
+            "Por segurança (LGPD), nome, contato e dados pessoais da descrição serão apagados "
+            "de forma definitiva, inclusive dos backups. Isso não pode ser desfeito.",
+            "Atender e anonimizar",
+            nome_icone="check_circle", cor=T.VERDE, cor_hover=T.VERDE_HOVER,
+            cor_clara=T.VERDE_CLARO)
+
+    def _confirmar_reabertura(self, quantidade: int) -> bool:
+        return DialogoConfirmacao.perguntar(
+            self, "Reabrir como pendente?",
+            plural(quantidade, "registro anonimizado", "registros anonimizados"),
+            "Nome e contato já foram apagados e não voltam. O registro fica pendente como "
+            "“Paciente anonimizado”: use Editar para informar os dados de novo.",
+            "Reabrir", nome_icone="clock", cor=T.AMBAR, cor_hover=T.AMBAR_HOVER,
+            cor_clara=T.AMBAR_CLARO)
 
     def alterar_status(self, novo_status: str) -> None:
         ids = self._ids_selecionados()
@@ -1557,7 +1608,12 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             titulo_desc, text="DESCRIÇÃO DA SOLICITAÇÃO", font=fonte(11, "bold"),
             text_color=T.TEXTO_SUAVE, anchor="w",
         ).pack(side="left")
-        if reg["editado_em"]:
+        if reg.get("anonimizado_em"):
+            ctk.CTkLabel(
+                titulo_desc, text=f"Anonimizado em {formatar_data(reg['anonimizado_em'])} (LGPD)",
+                font=fonte(12), text_color=T.TEXTO_SUAVE, anchor="e",
+            ).pack(side="right")
+        elif reg["editado_em"]:
             ctk.CTkLabel(
                 titulo_desc, text=f"Editado em {formatar_data(reg['editado_em'])}",
                 font=fonte(12), text_color=T.TEXTO_SUAVE, anchor="e",
@@ -1581,13 +1637,14 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             hover_color=T.AMBAR_HOVER if novo == STATUS_PENDENTE else T.VERDE_HOVER,
             command=lambda: (janela.destroy(), self._definir_status([rid], novo)),
         ).pack(side="left")
-        ctk.CTkButton(
-            botoes, text="Editar", height=42, width=110, corner_radius=10,
-            image=icone("edit", T.TEAL, 18), compound="left",
-            font=fonte(14, "bold"), fg_color="transparent", text_color=T.TEAL,
-            border_width=2, border_color=T.TEAL, hover_color=T.TEAL_CLARO,
-            command=lambda: (janela.destroy(), self.editar_registro(rid)),
-        ).pack(side="left", padx=(10, 0))
+        if status != STATUS_ATENDIDA:       # atendido = anonimizado: não se edita
+            ctk.CTkButton(
+                botoes, text="Editar", height=42, width=110, corner_radius=10,
+                image=icone("edit", T.TEAL, 18), compound="left",
+                font=fonte(14, "bold"), fg_color="transparent", text_color=T.TEAL,
+                border_width=2, border_color=T.TEAL, hover_color=T.TEAL_CLARO,
+                command=lambda: (janela.destroy(), self.editar_registro(rid)),
+            ).pack(side="left", padx=(10, 0))
         ctk.CTkButton(
             botoes, text="Fechar", width=110, height=42, corner_radius=10,
             font=fonte(14, "bold"), fg_color="transparent", text_color=T.TEXTO,
@@ -1615,11 +1672,6 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             self.db.backup_automatico(sobrescrever=True)
         except Exception:
             pass  # não impede o programa de fechar
-        try:
-            self.withdraw()               # some da tela enquanto envia o que faltar
-            self._sincronizar_ao_fechar()
-        except Exception:
-            log.warning("Falha ignorada em _ao_fechar()", exc_info=True)
         self.destroy()
 
     def _erro_inesperado(self, exc, valor, tb) -> None:

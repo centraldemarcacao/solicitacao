@@ -8,30 +8,28 @@ Aplicativo desktop (Windows) em Python 3.10+ com CustomTkinter e SQLite, distrib
 ```
 main.py ──► anotacoes/app.py ──► interface/janela.py (App)
                                      │  mixins: páginas, atalhos, exportação,
-                                     │  atualização, nuvem, identidade
+                                     │  atualização, identidade
                                      ▼
-              nucleo/        nuvem/          atualizacao/
-              (regras e      (Supabase +     (GitHub Releases)
-               SQLite)        sincronização)
+              nucleo/                    atualizacao/
+              (regras, LGPD e            (pasta de rede
+               SQLite local)              ou GitHub)
 ```
 
 | Pasta | Responsabilidade | Depende de |
 |-------|------------------|------------|
-| `anotacoes/nucleo/` | Banco SQLite (`database.py`), validações e formatação (`util.py`), preferências, exportação CSV/HTML, identidade (nome/logo). **Sem interface.** | biblioteca padrão, Pillow, `theme.py` |
-| `anotacoes/nuvem/` | Cliente HTTP do Supabase (`cliente.py`: login, cadastro, REST), motor de sincronização (`sincronizacao.py`), o SQL de configuração (`sql.py`), o painel (`painel.py`, funções `painel_*` do Supabase), o SQL do painel e a administração de usuários com a chave secreta (`admin.py`, só usada por `anotacoes/nuvem/admin.py`, **nunca** pelo programa). **Sem interface.** | `nucleo/` |
+| `anotacoes/nucleo/` | Banco SQLite (`database.py`), anonimização LGPD (`lgpd.py`), configuração da TI (`configuracao.py`), certificados e diagnóstico, validações e formatação (`util.py`), preferências, exportação CSV/HTML, identidade (nome/logo). **Sem interface.** | biblioteca padrão, Pillow, `theme.py` |
 | `anotacoes/atualizacao/` | Verificação, download, conferência SHA-256 e troca do `.exe` (`updater.py`). **Sem interface.** | biblioteca padrão |
 | `anotacoes/interface/` | Janela principal (`janela.py`), componentes (`widgets.py`), ícones desenhados com Pillow (`icons.py`) e os *mixins* de cada área em `mixins/`. | todas as anteriores |
 | `anotacoes/theme.py` | Marca, versão, repositório de atualização e paleta clara/escura. | — |
 | `anotacoes/caminhos.py` | Onde ficam o `.exe`, a pasta `dados` e os recursos. | — |
 
-Regra de ouro: `nucleo`, `nuvem` e `atualizacao` **não importam** a interface. Por isso são
+Regra de ouro: `nucleo` e `atualizacao` **não importam** a interface. Por isso são
 testados sem tela (`tests/`).
 
 ## Janela principal e mixins
 `App` (em `interface/janela.py`) herda de vários *mixins* em `interface/mixins/`, cada um dono de
 uma área: `resumo` (resumo do dia), `paginas` (editar, lixeira, backup), `atalhos` (atalhos e
-desfazer), `exportacao` (CSV e impressão), `atualizacao` (atualizador), `nuvem` (página e
-sincronização em segundo plano) e `identidade` (janela Personalizar).
+desfazer), `exportacao` (CSV e impressão), `atualizacao` (atualizador) e `identidade` (janela Personalizar).
 
 ## Dados
 Tudo fica em `%LOCALAPPDATA%\AnotacoesHospitalares` (no `.exe`; em desenvolvimento, `dados/` na raiz do
@@ -44,7 +42,8 @@ Se existir uma pasta `dados` antiga ao lado do `.exe`, ela é copiada para lá n
 | `backups/` | Cópias automáticas (1 por dia, 14 guardadas) e manuais. |
 | `preferencias.json` | Tema, tamanho da janela, filtros e ordenação. |
 | `identidade.json`, `logo_personalizado.png`, `icone_personalizado.ico` | Nome, logo e ícone personalizados. |
-| `nuvem.json` | Endereço, chave pública e token de sessão do Supabase (sem senha). |
+| `configuracao.json` | (opcional, da TI) pasta de atualização/certificados; pode ficar ao lado do `.exe`. |
+| `ca-extra.pem` | Certificados importados pelo diagnóstico. |
 | `erros.log` (+ `.1` a `.3`) | Registro de falhas e avisos, com rotação (512 KB por arquivo). Veja `nucleo/registro_log.py`. |
 
 ## Integridade e registro de falhas
@@ -60,19 +59,14 @@ Se existir uma pasta `dados` antiga ao lado do `.exe`, ela é copiada para lá n
 
 Exclusão em duas etapas: `excluido_em` (lixeira, restaurável por 30 dias) e remoção definitiva.
 
-## Sincronização com a nuvem
-* Cada registro tem `uuid` (identidade global), `atualizado_em` (UTC, milissegundos) e `sujo`
-  (ainda não enviado). **Gatilhos do SQLite** (`SYNC_SQL` em `database.py`) mantêm esses campos em
-  qualquer inserção, edição ou exclusão, sem depender do restante do código.
-* Exclusões definitivas viram linhas em `remocoes` e são enviadas como "marcas de remoção" que
-  esvaziam o conteúdo na nuvem.
-* `sincronizar()`: primeiro **baixa** o que mudou (paginação por chave `(atualizado_em, uuid)`),
-  depois **envia** o que está pendente (lotes de 100, *upsert* por `uuid`). Vale a alteração mais
-  recente. Falhas de rede deixam o pendente para a próxima vez.
-* Segurança: login por e-mail/senha (token renovável) e RLS na tabela (`supabase/setup.sql`).
+## Anonimização (LGPD)
+Sem nuvem: tudo é local. `Database.atualizar_status_varios(ids, "Atendida")` grava o status e os campos anonimizados
+(`lgpd.py`) **na mesma transação**, marca `anonimizado_em`, compacta o arquivo (`secure_delete` + VACUUM) e higieniza
+os backups. Gatilhos `trg_lgpd_atendida*` são a rede de segurança; ao abrir o banco todo "Atendida" é anonimizado
+(invariante). Detalhes e limites em [LGPD.md](LGPD.md).
 
 ## Atualização automática
-`updater.py` consulta `releases/latest` do repositório (`theme.REPOSITORIO_GITHUB`), baixa
+`updater.py` consulta primeiro a **pasta de rede** (`versao.json` + `Anotacoes.exe` + `SHA256.txt`, sem TLS) e depois `releases/latest` do repositório (`theme.REPOSITORIO_GITHUB`), baixa
 `Anotacoes.exe`, confere o SHA-256 de `SHA256.txt`, renomeia o `.exe` em uso para `.anterior`,
 coloca o novo no lugar e reabre o programa (sem script; só se o Windows não permitir a troca entra
 um script oculto e com tempo limite de reserva). Só aceita hosts `github.com` e `githubusercontent.com`.
@@ -90,7 +84,7 @@ um script oculto e com tempo limite de reserva). Só aceita hosts `github.com` e
 python -m unittest discover -s tests -t . -v      # unidade (sem tela, sem internet)
 python tests/interface/simulacao_interface.py     # simulação da interface (sem tela)
 ```
-`tests/` espelha os pacotes. O Supabase é simulado em `tests/nuvem/test_nuvem.py`. A simulação da
+`tests/` espelha os pacotes. Anonimização em `tests/nucleo/test_lgpd.py`; pacote da equipe em `tests/scripts`. A simulação da
 interface valida widgets e fluxos, mas **não** a aparência: o visual deve ser conferido no Windows.
 
 * `.github/workflows/ci.yml`: testes de unidade (Python 3.10, 3.12 e 3.13), simulação da interface e teste de

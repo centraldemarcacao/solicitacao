@@ -10,6 +10,7 @@ import logging
 import json
 import os
 
+from anotacoes.nucleo import lgpd
 from anotacoes.nucleo.modelos import validar_modelos
 from anotacoes.nucleo.pausas import horarios_validos, nomes_validos
 from anotacoes.nucleo.prazos import validar_prazos
@@ -22,13 +23,13 @@ CHAVE_NOMES_PAUSA = "nomes_pausa"
 CHAVE_MODELOS = "modelos_descricao"
 CHAVE_PRAZOS_RETORNO = "prazos_retorno"
 CHAVE_PRIMEIRO_USO = "primeiro_uso_concluido"
+CHAVE_LGPD_DESCRICAO = "lgpd_modo_descricao"
 
 
-def deve_mostrar_primeiro_uso(concluido: bool, total_registros: int, nuvem_conectada: bool,
-                              tem_pin: bool) -> bool:
-    """Assistente de boas-vindas: só em instalação realmente nova (sem registros, sem nuvem
-    conectada, sem PIN e sem ter sido concluído antes)."""
-    return not (concluido or total_registros > 0 or nuvem_conectada or tem_pin)
+def deve_mostrar_primeiro_uso(concluido: bool, total_registros: int, tem_pin: bool) -> bool:
+    """Assistente de boas-vindas: só em instalação realmente nova (sem registros, sem PIN e
+    sem ter sido concluído antes)."""
+    return not (concluido or total_registros > 0 or tem_pin)
 
 
 class Preferencias:
@@ -98,6 +99,16 @@ class Preferencias:
     @modelos_descricao.setter
     def modelos_descricao(self, modelos: list) -> None:
         self.dados[CHAVE_MODELOS] = validar_modelos(modelos)
+
+    @property
+    def lgpd_modo_descricao(self) -> str:
+        """Como a descrição de uma solicitação atendida é anonimizada: "limpar" (padrão: tira
+        só o que identifica) ou "apagar" (troca o texto todo). Valor inválido volta ao padrão."""
+        return lgpd.modo_valido(self.dados.get(CHAVE_LGPD_DESCRICAO))
+
+    @lgpd_modo_descricao.setter
+    def lgpd_modo_descricao(self, modo: str) -> None:
+        self.dados[CHAVE_LGPD_DESCRICAO] = lgpd.modo_valido(modo)
 
     @property
     def primeiro_uso_concluido(self) -> bool:

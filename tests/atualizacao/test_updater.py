@@ -247,5 +247,82 @@ class T(unittest.TestCase):
 
 
 
+
+
+class TestPastaDeRede(unittest.TestCase):
+    """Atualização por pasta compartilhada: sem internet e sem certificado."""
+
+    def publicar(self, pasta, versao="9.9.9", conteudo=b"MZ" + b"x" * 500, hash_ok=True):
+        import hashlib, json, os
+        with open(os.path.join(pasta, updater.NOME_EXE), "wb") as f:
+            f.write(conteudo)
+        h = hashlib.sha256(conteudo).hexdigest() if hash_ok else "0" * 64
+        with open(os.path.join(pasta, updater.NOME_HASH), "w") as f:
+            f.write(f"{h}  Anotacoes.exe\n")
+        with open(os.path.join(pasta, updater.NOME_VERSAO), "w", encoding="utf-8") as f:
+            json.dump({"versao": versao, "notas": "Correções"}, f)
+
+    def test_encontra_e_baixa_com_conferencia(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as rede, tempfile.TemporaryDirectory() as local:
+            self.publicar(rede)
+            info = updater.buscar_atualizacao(rede, "", False)
+            self.assertEqual((info.versao, info.origem, info.notas), ("9.9.9", "pasta", "Correções"))
+            progresso = []
+            novo = updater.baixar(info, local, progresso=progresso.append)
+            self.assertTrue(os.path.isfile(novo))
+            self.assertEqual(open(novo, "rb").read()[:2], b"MZ")
+            self.assertTrue(progresso and progresso[-1] == 1.0)
+
+    def test_hash_errado_e_recusado_e_nao_deixa_restos(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as rede, tempfile.TemporaryDirectory() as local:
+            self.publicar(rede, hash_ok=False)
+            info = updater.buscar_atualizacao(rede, "", False)
+            with self.assertRaises(updater.ErroAtualizacao):
+                updater.baixar(info, local)
+            self.assertEqual(os.listdir(local), [])
+
+    def test_arquivo_que_nao_e_executavel_e_recusado(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as rede, tempfile.TemporaryDirectory() as local:
+            self.publicar(rede, conteudo=b"texto qualquer")
+            info = updater.buscar_atualizacao(rede, "", False)
+            with self.assertRaises(updater.ErroAtualizacao):
+                updater.baixar(info, local)
+
+    def test_pasta_inacessivel_cai_para_o_github_e_sem_nenhum_levanta_erro(self):
+        from unittest import mock
+        with mock.patch.object(updater, "buscar_ultima", return_value=None) as gh:
+            self.assertIsNone(updater.buscar_atualizacao("/nao/existe", "u/r", True))
+            gh.assert_called_once()
+        with mock.patch.object(updater, "buscar_ultima",
+                               side_effect=updater.ErroAtualizacao("sem rede")):
+            with self.assertRaises(updater.ErroAtualizacao) as ctx:
+                updater.buscar_atualizacao("/nao/existe", "u/r", True)
+            self.assertIn("sem rede", str(ctx.exception))
+            self.assertIn("/nao/existe", str(ctx.exception))
+
+    def test_pasta_tem_prioridade_e_github_nao_e_consultado(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as rede, mock.patch.object(updater, "buscar_ultima") as gh:
+            self.publicar(rede)
+            self.assertEqual(updater.buscar_atualizacao(rede, "u/r", True).origem, "pasta")
+            gh.assert_not_called()
+
+    def test_versao_json_invalido_e_pasta_incompleta(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as rede:
+            self.assertIsNone(updater.buscar_na_pasta(rede))           # sem versao.json
+            with open(os.path.join(rede, updater.NOME_VERSAO), "w") as f:
+                f.write("{quebrado")
+            with self.assertRaises(updater.ErroAtualizacao):
+                updater.buscar_na_pasta(rede)
+            with open(os.path.join(rede, updater.NOME_VERSAO), "w") as f:
+                f.write('{"versao": "1.2.3"}')
+            self.assertIsNone(updater.buscar_na_pasta(rede))           # falta exe e hash
+
+
 if __name__ == "__main__":
     unittest.main()
