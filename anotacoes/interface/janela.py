@@ -36,6 +36,7 @@ from anotacoes.interface.mixins.identidade import IdentidadeMixin
 from anotacoes.interface.mixins.modelos import ModelosMixin
 from anotacoes.interface.mixins.paginas import PaginasExtrasMixin
 from anotacoes.interface.mixins.painel import PainelMixin
+from anotacoes.interface.mixins.contatos import ContatosMixin as ContatosAtivosMixin
 from anotacoes.interface.mixins.pausas import PausasMixin
 from anotacoes.interface.mixins.primeiro_uso import PrimeiroUsoMixin
 from anotacoes.interface.mixins.resumo import ResumoMixin
@@ -95,6 +96,7 @@ PAG_RESUMO = "resumo"
 PAG_NOVO = "novo"
 PAG_HIST = "historico"
 PAG_LIXO = "lixeira"
+PAG_CONTATOS = "contatos"
 PAG_BACKUP = "backup"       # sem página própria: é uma aba de Configurações
 PAG_PAINEL = "painel"
 PAG_CONFIG = "config"       # sem item no menu: abre pela engrenagem do rodapé (Ctrl + ,)
@@ -122,7 +124,7 @@ COLUNAS_ORDENAVEIS = ("urgente", "data_hora", "nome", "contato", "descricao", "r
 
 class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
           PainelMixin, IdentidadeMixin, PaginasExtrasMixin, PausasMixin, BloqueioMixin,
-          ConfiguracoesMixin, ModelosMixin, PrimeiroUsoMixin, ctk.CTk):
+          ConfiguracoesMixin, ModelosMixin, PrimeiroUsoMixin, ContatosAtivosMixin, ctk.CTk):
     def __init__(self, minimizado: bool = False) -> None:
         ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("blue")
@@ -502,6 +504,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             (PAG_RESUMO, "Resumo do dia", "clipboard"),
             (PAG_NOVO, "Novo registro", "plus"),
             (PAG_HIST, "Histórico", "list"),
+            (PAG_CONTATOS, "Contatos ativos", "phone"),
             (PAG_LIXO, "Lixeira", "trash"),
             (PAG_PAINEL, "Painel", "grid"),
         ):
@@ -632,6 +635,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             PAG_RESUMO: self._criar_pagina_resumo(self.area),
             PAG_NOVO: self._criar_pagina_novo(self.area),
             PAG_HIST: self._criar_pagina_historico(self.area),
+            PAG_CONTATOS: self._criar_pagina_contatos(self.area),
             PAG_LIXO: self._criar_pagina_lixeira(self.area),
             PAG_PAINEL: self._criar_pagina_painel(self.area),
             PAG_CONFIG: self._criar_pagina_config(self.area),
@@ -656,6 +660,8 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             self.atualizar_resumo()
         elif chave == PAG_HIST:
             self.atualizar_historico()
+        elif chave == PAG_CONTATOS:
+            self.atualizar_contatos()
         elif chave == PAG_LIXO:
             self.atualizar_lixeira()
         elif chave == PAG_PAINEL:
@@ -1441,6 +1447,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.atualizar_lixeira()
         self.atualizar_resumo()
         self.atualizar_painel_local()
+        self.atualizar_contatos()
 
     # --- Ações sobre registros ------------------------------------------
     def _ids_selecionados(self) -> list:

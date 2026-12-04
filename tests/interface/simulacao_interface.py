@@ -231,6 +231,7 @@ class Treeview(Widget):
     def heading(self, c, **k):
         if "text" in k: self.titulos = getattr(self, "titulos", {}); self.titulos[c] = k["text"]
     def column(self, c, **k): pass
+    def see(self, iid): pass
     def tag_configure(self, t, **k): self.tags[t] = k
     def insert(self, parent, idx, iid=None, values=(), tags=()):
         self.rows[iid] = {"values": tuple(values), "tags": tags}; self.order.append(iid)
@@ -682,7 +683,7 @@ check(tab(app.ent_retorno) == "break" and app.ent_contato.focused, "Tab: Retorna
 app.txt_desc.focused = False; tab(app.ent_retorno, "<Shift-Tab>")
 check(app.txt_desc.focused, "Shift+Tab: Retornar em -> Descrição")
 faixas = [it._faixa for it in app.nav.values()]
-check(all(f._cfg.get("height") == 1 for f in faixas) and list(app.nav) == ["resumo", "novo", "historico", "lixeira", "painel"], "menu: Resumo, Novo, Histórico, Lixeira e Painel (o último); Backup e Nuvem ficam em Configurações")
+check(all(f._cfg.get("height") == 1 for f in faixas) and list(app.nav) == ["resumo", "novo", "historico", "contatos", "lixeira", "painel"], "menu: Resumo, Novo, Histórico, Contatos ativos, Lixeira e Painel (o último); Backup fica em Configurações")
 
 
 def trocar_tema():
@@ -1499,5 +1500,35 @@ check(app.lbl_aviso_desc.cget("text") == "", "formulário: sem dado pessoal, sem
 app.ent_contato.text = "85999998888"; app.ent_contato.fire("<FocusOut>") if hasattr(app.ent_contato, "fire") else None
 app.limpar_formulario()
 check(app.lbl_aviso_desc.cget("text") == "", "limpar formulário apaga o aviso")
+
+# --- Contatos ativos (caderno de ligações e WhatsApp; sem anonimização)
+app.mostrar_pagina("contatos")
+check(app.paginas["contatos"].mapped and "contatos" in app.nav, "contatos: página abre e tem item no menu")
+check(app.lbl_contato_nome.cget("text") == "Nenhum paciente escolhido", "contatos: começa sem paciente escolhido")
+check(app._salvar_contato(None, "", "", "", "") is not None, "contatos: precisa de ao menos nome, CPF ou telefone")
+check(app._salvar_contato(None, "Maria A. Souza", "52998224725", "85999998888", "prefere à tarde") is None, "contatos: paciente salvo")
+cid = app.db.listar_contatos()[0][0]
+check(app._contato_atual == cid and app.lbl_contato_nome.cget("text") == "Maria A. Souza", "contatos: paciente recém-salvo fica escolhido")
+check("529.***.***-25" in app.lbl_contato_dados.cget("text") and "(85) 99999-8888" in app.lbl_contato_dados.cget("text"), "contatos: CPF mascarado e telefone com máscara")
+app._alternar_cpf()
+check("529.982.247-25" in app.lbl_contato_dados.cget("text"), "contatos: 'Mostrar CPF' revela o número")
+app._alternar_cpf()
+check(app._salvar_interacao(None, "WhatsApp", "", "Confirmou a consulta") is None, "contatos: WhatsApp anotado")
+check(app._salvar_interacao(None, "Ligação", "01/12/2026 10:00", "Não atendeu") is None, "contatos: ligação anotada com data própria")
+check(app._salvar_interacao(None, "Ligação", "ontem", "x") == "Use data e hora assim: 04/12/2026 08:30.", "contatos: data inválida é recusada")
+hist = app.tabela_historico.tree.rows
+check(len(hist) == 2 and any(v["values"][1] == "Ligação" for v in hist.values()), "contatos: histórico mostra os 2 contatos")
+app.busca_contatos.entry.text = "maria"; app.atualizar_contatos()
+check(len(app.tabela_contatos.tree.rows) == 1, "contatos: busca por nome")
+app.busca_contatos.entry.text = "zzz"; app.atualizar_contatos()
+check(len(app.tabela_contatos.tree.rows) == 0 and app.lbl_contato_nome.cget("text") == "Nenhum paciente escolhido", "contatos: busca sem resultado limpa o painel")
+app.busca_contatos.entry.text = ""; app.atualizar_contatos()
+# Anonimização das solicitações NÃO mexe no caderno
+rid_c = app.db.inserir("Teste Lgpd", "1", "x"); app._definir_status([rid_c], "Atendida")
+check(app.db.obter_contato(cid)[2] == "Maria A. Souza", "contatos: atender uma solicitação não anonimiza o caderno")
+RESP["v"] = True
+app._contato_atual = cid; app.excluir_contato_selecionado()
+check(app.db.listar_contatos() == [] and app.db.listar_interacoes(cid) == [], "contatos: excluir paciente apaga também o histórico")
+app.mostrar_pagina("novo")
 
 print(f"\n{ok} verificações passaram.")

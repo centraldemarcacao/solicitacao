@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSAO_BASE: "3.3"      # maior.menor; o terceiro número é o da execução (sobe sozinho)
+  VERSAO_BASE: "3.4"      # maior.menor; o terceiro número é o da execução (sobe sozinho)
 
 jobs:
   testes:
