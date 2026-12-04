@@ -3,6 +3,11 @@
 Formato: versão mais recente primeiro. As versões são publicadas em **Releases**
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
+## 3.1.0 — Chave geral da anonimização
+* **Interruptor da anonimização** (Configurações > Segurança > Privacidade): liga/desliga em todo o programa, com confirmação.
+  Ligada é o padrão; ao religar, o que ficou sem anonimizar é anonimizado na hora.
+* **Trava pela TI**: `"anonimizacao": true/false` no `configuracao.json` fixa a chave para todos.
+
 ## 3.0.0 — LGPD, sem nuvem e pronto para a equipe
 * **Anonimização (LGPD)** ao marcar como *Atendida*: nome vira "Paciente anonimizado", contato é apagado e a descrição é
   limpa (CPF, telefones, e-mails, números, nascimentos, nomes) ou apagada (modo escolhido em Configurações > Segurança).

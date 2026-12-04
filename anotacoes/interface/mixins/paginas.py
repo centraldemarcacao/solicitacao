@@ -67,7 +67,7 @@ class PaginasExtrasMixin:
             self.toast.mostrar("Este registro não está mais disponível.", "aviso")
             self.atualizar_tudo()
             return
-        if reg["status"] == "Atendida":
+        if reg["status"] == "Atendida" and reg.get("anonimizado_em"):
             self.toast.mostrar(
                 "Registro atendido já foi anonimizado (LGPD) e não pode ser editado. "
                 "Para reaproveitá-lo, marque como pendente.", "aviso", 6000)

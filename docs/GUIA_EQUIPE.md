@@ -26,6 +26,7 @@ Copie `configuracao.exemplo.json` para `configuracao.json`, **ao lado do `Anotac
 | `pasta_atualizacao` | Pasta de rede com a versão nova. Atualiza **sem internet e sem certificado**. |
 | `pasta_certificados` | Pasta (local ou de rede) com os certificados da rede (.pem/.crt/.cer). |
 | `repositorio_github` | `usuario/repositorio`, se usar atualização pelo GitHub. |
+| `anonimizacao` | `true` trava a anonimização LIGADA para todos (recomendado); `false` trava desligada; ausente = cada usuário decide (padrão ligada). |
 | `atualizacao_github` | `false` = usa só a pasta de rede. |
 | `atualizacao_automatica` | `false` = não consulta atualização ao abrir. |
 

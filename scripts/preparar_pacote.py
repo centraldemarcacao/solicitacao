@@ -29,6 +29,7 @@ EXEMPLO_CONFIG = {
               "Chaves que começam com _ são ignoradas. Veja docs/GUIA_EQUIPE.md.",
     "pasta_atualizacao": "\\\\servidor\\solicitacoes\\atualizacao",
     "pasta_certificados": "\\\\servidor\\solicitacoes\\certificados",
+    "anonimizacao": True,
     "atualizacao_github": False,
 }
 

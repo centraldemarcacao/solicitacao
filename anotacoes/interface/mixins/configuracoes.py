@@ -18,9 +18,9 @@ import customtkinter as ctk
 
 from anotacoes import theme as T
 from anotacoes.interface.icons import icone
-from anotacoes.interface.widgets import alinhar_esquerda, fonte
+from anotacoes.interface.widgets import DialogoConfirmacao, alinhar_esquerda, fonte
 from anotacoes.nucleo import certificados, diagnostico, inicializacao, lgpd, seguranca
-from anotacoes.nucleo.configuracao import origens_de_atualizacao
+from anotacoes.nucleo.configuracao import anonimizacao_travada, origens_de_atualizacao
 from anotacoes.nucleo.util import plural
 
 ABAS = ("Segurança", "Backup", "Diagnóstico")
@@ -157,6 +157,14 @@ class ConfiguracoesMixin:
         self.grp_privacidade = ctk.CTkFrame(aba, fg_color="transparent")
         ctk.CTkLabel(self.grp_privacidade, text="Privacidade (LGPD)", font=fonte(16, "bold"),
                      text_color=T.TEXTO, anchor="w").pack(anchor="w")
+        self.sw_lgpd = ctk.CTkSwitch(
+            self.grp_privacidade, text="Anonimização ligada", font=fonte(14, "bold"),
+            text_color=T.TEXTO, progress_color=T.TEAL,
+            command=lambda: self.definir_anonimizacao(bool(self.sw_lgpd.get())))
+        self.sw_lgpd.pack(anchor="w", pady=(6, 4))
+        self.lbl_lgpd_chave = ctk.CTkLabel(self.grp_privacidade, text="", font=fonte(12, "bold"),
+                                           anchor="w", wraplength=780)
+        self.lbl_lgpd_chave.pack(anchor="w", pady=(0, 6))
         alinhar_esquerda(ctk.CTkLabel(
             self.grp_privacidade,
             text="Ao marcar uma solicitação como Atendida, o programa apaga o nome e o contato e "
@@ -176,6 +184,51 @@ class ConfiguracoesMixin:
         self.lbl_lgpd_info = ctk.CTkLabel(self.grp_privacidade, text="", font=fonte(12),
                                           text_color=T.TEXTO_SUAVE, anchor="w", wraplength=780)
         self.lbl_lgpd_info.pack(anchor="w", pady=(4, 0))
+
+    def definir_anonimizacao(self, ativa: bool) -> None:
+        """Liga/desliga a anonimização em todo o programa (com confirmação)."""
+        if anonimizacao_travada() is not None or ativa == self.db.anonimizar:
+            self.atualizar_config()
+            return
+        if ativa:
+            pendentes = self.db.contar_atendidos_identificaveis()
+            detalhe = ("Nada precisa ser apagado agora." if not pendentes else
+                       f"{plural(pendentes, 'registro atendido', 'registros atendidos')} que ainda "
+                       "guardam dados do paciente serão anonimizados AGORA, de forma definitiva.")
+            if not DialogoConfirmacao.perguntar(
+                    self, "Ligar a anonimização?", "LGPD", detalhe, "Ligar",
+                    nome_icone="check_circle", cor=T.VERDE, cor_hover=T.VERDE_HOVER,
+                    cor_clara=T.VERDE_CLARO):
+                self.atualizar_config()
+                return
+        else:
+            if not DialogoConfirmacao.perguntar(
+                    self, "Desligar a anonimização?", "Atenção: LGPD",
+                    "Com a chave desligada, ao marcar como Atendida o nome, o contato e a descrição "
+                    "FICAM guardados neste computador. Só desligue com autorização do responsável "
+                    "pela LGPD da instituição. O que já foi anonimizado não volta.",
+                    "Desligar mesmo assim", nome_icone="warning", cor=T.AMBAR,
+                    cor_hover=T.AMBAR_HOVER, cor_clara=T.AMBAR_CLARO):
+                self.atualizar_config()
+                return
+        try:
+            total = self.db.definir_anonimizacao(ativa)
+        except Exception as exc:
+            self.toast.mostrar(f"Não foi possível alterar: {exc}", "erro", 6000)
+            self.atualizar_config()
+            return
+        self.prefs.lgpd_anonimizar = ativa
+        if not self.prefs.salvar():
+            self.toast.mostrar("Não foi possível gravar a preferência (pasta sem permissão?).",
+                               "erro", 6000)
+        if ativa:
+            self.toast.mostrar(
+                "Anonimização ligada." + (f" {plural(total, 'registro anonimizado', 'registros anonimizados')}."
+                                          if total else ""), "sucesso", 5000)
+        else:
+            self.toast.mostrar("Anonimização DESLIGADA: os atendidos manterão os dados.", "aviso", 6000)
+        self.atualizar_tudo()
+        self.atualizar_config()
 
     def definir_modo_descricao(self, apagar: bool) -> None:
         """Liga/desliga o apagamento total da descrição nas próximas anonimizações."""
@@ -204,6 +257,22 @@ class ConfiguracoesMixin:
             self.btn_pin_ativar.pack(side="left")
             self.grp_pin_opcoes.pack_forget()
         self.menu_bloqueio.set(ROTULOS_BLOQUEIO[self.seguranca.bloqueio_minutos])
+        ligada = self.db.anonimizar
+        travada = anonimizacao_travada()
+        (self.sw_lgpd.select if ligada else self.sw_lgpd.deselect)()
+        self.sw_lgpd.configure(text="Anonimização ligada" if ligada else "Anonimização DESLIGADA",
+                               state="disabled" if travada is not None else "normal")
+        self.chk_lgpd_apagar.configure(state="normal" if ligada else "disabled")
+        if travada is not None:
+            self.lbl_lgpd_chave.configure(
+                text="Definido pela TI (configuracao.json): não pode ser alterado aqui.",
+                text_color=T.TEXTO_SUAVE)
+        elif ligada:
+            self.lbl_lgpd_chave.configure(text="", text_color=T.TEXTO_SUAVE)
+        else:
+            self.lbl_lgpd_chave.configure(
+                text="Atenção: com a chave desligada, os atendidos mantêm nome, contato e descrição.",
+                text_color=T.AMBAR)
         apagar = self.prefs.lgpd_modo_descricao == lgpd.MODO_APAGAR
         (self.chk_lgpd_apagar.select if apagar else self.chk_lgpd_apagar.deselect)()
         total = self.db.contar_anonimizados()

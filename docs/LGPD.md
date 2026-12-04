@@ -8,7 +8,18 @@ Ao marcar uma solicitação como **Atendida**, no mesmo instante e sem volta:
   datas de nascimento e nomes; modo **apagar** troca o texto todo por "[Descrição removida na anonimização]".
 Escolha o modo em **Configurações > Segurança > Privacidade**.
 
+## Chave geral: ligar e desligar
+* **Padrão: LIGADA.** Em **Configurações > Segurança > Privacidade** há o interruptor *Anonimização ligada*.
+* **Desligar** pede confirmação: ao atender, nome, contato e descrição **ficam guardados** no computador. Use só com
+  autorização do responsável pela LGPD. O que já foi anonimizado não volta, e registros atendidos com a chave desligada
+  podem ser editados.
+* **Ligar de novo** anonimiza na hora todo atendido que ficou sem anonimizar (e limpa os backups).
+* **Trava pela TI:** em `configuracao.json`, `"anonimizacao": true` (ou `false`) fixa a chave para todos os usuários do computador e a tela
+  não consegue alterar. Sem essa chave, cada usuário decide. Recomendado para a equipe: `"anonimizacao": true`.
+* Cada troca fica registrada em `erros.log`.
+
 ## Garantias técnicas
+(valem com a chave ligada)
 * A mudança de status e a anonimização acontecem **na mesma transação**; gatilhos do banco servem de reforço.
 * Não há "Desfazer" nem edição de registro atendido; reabrir exige confirmação e **não recupera** os dados.
 * O banco usa `secure_delete` e é compactado (VACUUM) após anonimizar, para não restar o texto antigo no arquivo.

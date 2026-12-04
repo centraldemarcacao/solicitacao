@@ -355,5 +355,83 @@ class TestMigracaoDeBancoComNuvem(BaseBanco):
         Database(caminho)                                         # reabrir não quebra
 
 
+class TestChaveGeralDaAnonimizacao(BaseBanco):
+    def novo(self, nome="Maria Aparecida Souza"):
+        return self.db.inserir(nome, "(85) 99999-8888", "CPF 123.456.789-09 pede retorno")
+
+    def test_desligada_atender_mantem_os_dados(self):
+        self.db.definir_anonimizacao(False)
+        rid = self.novo()
+        self.db.atualizar_status(rid, STATUS_ATENDIDA)
+        nome, contato, desc, status, anon, _ = self.linha(rid)
+        self.assertEqual((nome, status, anon), ("Maria Aparecida Souza", STATUS_ATENDIDA, None))
+        self.assertIn("123.456.789-09", desc)
+
+    def test_desligada_nao_ha_gatilhos_e_reabrir_nao_anonimiza(self):
+        self.db.definir_anonimizacao(False)
+        rid = self.novo()
+        self.db.atualizar_status(rid, STATUS_ATENDIDA)
+        db2 = Database(self.caminho, anonimizar=False)
+        self.assertFalse(db2.anonimizar)
+        self.assertEqual(self.linha(rid)[0], "Maria Aparecida Souza")
+        conn = sqlite3.connect(self.caminho)
+        try:
+            gatilhos = [r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_lgpd%'")]
+        finally:
+            conn.close()
+        self.assertEqual(gatilhos, [])
+
+    def test_atendido_sem_anonimizar_pode_ser_editado(self):
+        self.db.definir_anonimizacao(False)
+        rid = self.novo()
+        self.db.atualizar_status(rid, STATUS_ATENDIDA)
+        self.assertTrue(self.db.atualizar(rid, "Maria Souza", "(85) 90000-0000", "texto novo"))
+
+    def test_religar_anonimiza_o_que_ficou_para_tras(self):
+        self.db.definir_anonimizacao(False)
+        rid = self.novo()
+        self.db.atualizar_status(rid, STATUS_ATENDIDA)
+        self.assertEqual(self.db.contar_atendidos_identificaveis(), 1)
+        self.assertEqual(self.db.definir_anonimizacao(True), 1)
+        nome, contato, desc, status, anon, _ = self.linha(rid)
+        self.assertEqual((nome, contato), ("Paciente anonimizado", ""))
+        self.assertIsNotNone(anon)
+        self.assertNotIn("123.456.789-09", desc)
+        self.assertNotIn(b"Aparecida", self.bytes_do_banco())
+        self.assertEqual(self.db.contar_atendidos_identificaveis(), 0)
+
+    def test_desligar_nao_desfaz_o_que_ja_foi_anonimizado(self):
+        rid = self.novo()
+        self.db.atualizar_status(rid, STATUS_ATENDIDA)
+        self.db.definir_anonimizacao(False)
+        self.assertEqual(self.linha(rid)[0], "Paciente anonimizado")
+        self.assertFalse(self.db.atualizar(rid, "Outro", "1", "x"))   # anonimizado: continua travado
+
+    def test_ligada_e_o_padrao(self):
+        self.assertTrue(self.db.anonimizar)
+        self.assertEqual(self.db.definir_anonimizacao(True), 0)       # sem mudança: nada a fazer
+
+
+class TestPreferenciaEConfiguracao(unittest.TestCase):
+    def test_preferencia_padrao_ligada_e_so_desliga_com_false(self):
+        from anotacoes.nucleo.preferencias import Preferencias
+        with tempfile.TemporaryDirectory() as t:
+            p = Preferencias(os.path.join(t, "p.json"))
+            self.assertTrue(p.lgpd_anonimizar)
+            p.dados["lgpd_anonimizar"] = "talvez"
+            self.assertTrue(p.lgpd_anonimizar)
+            p.lgpd_anonimizar = False
+            self.assertFalse(p.lgpd_anonimizar)
+
+    def test_trava_da_ti(self):
+        from unittest import mock
+        from anotacoes.nucleo import configuracao
+        for conteudo, esperado in (({"anonimizacao": True}, True), ({"anonimizacao": False}, False),
+                                   ({"anonimizacao": "sim"}, None), ({}, None)):
+            with mock.patch.object(configuracao, "carregar", return_value=conteudo):
+                self.assertEqual(configuracao.anonimizacao_travada(), esperado)
+
+
 if __name__ == "__main__":
     unittest.main()
