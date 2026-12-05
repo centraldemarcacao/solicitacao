@@ -126,6 +126,45 @@ def main() -> int:
     app.db.excluir_contato(cid)
     app.atualizar_contatos()
     passo("contatos: lista, histórico e janelas")
+
+    # --- imagens anexadas: painel, miniaturas, visualizador e seletor de área (Tk real) ---
+    from PIL import Image
+    from anotacoes.interface import anexos as anexos_gui
+    cid = app.db.criar_contato("Paciente Imagens", "", "85999990000")
+    app.atualizar_contatos(selecionar=cid)
+    processar(app)
+    painel = app.painel_anexos_contato
+    assert painel.origem_id == cid, "painel sem paciente"
+    painel.adicionar([Image.new("RGB", (300, 200), (10, 120, 200)),
+                      Image.new("RGBA", (50, 50), (0, 0, 0, 0))])
+    processar(app)
+    assert painel.total() == 2 and app.db.contar_anexos("contato", cid) == 2, "anexos não gravados"
+    painel.ver(painel.itens[0])
+    processar(app)
+    visual = [w for w in app.winfo_children() if isinstance(w, anexos_gui.VisualizadorImagem)]
+    assert visual, "visualizador não abriu"
+    visual[0].destroy()
+    resultado = []
+    seletor = anexos_gui.SeletorDeArea(app, Image.new("RGB", (400, 300), (1, 2, 3)),
+                                       resultado.append)
+    processar(app)
+    seletor._concluir((10, 10, 120, 90))
+    assert resultado and resultado[0].size[0] > 0, "seletor não devolveu o recorte"
+    seletor2 = anexos_gui.SeletorDeArea(app, Image.new("RGB", (40, 30)), resultado.append)
+    seletor2._cancelar()
+    assert resultado[-1] is None
+    painel._remover(painel.itens[0])
+    assert app.db.contar_anexos("contato", cid) == 1
+    app.db.excluir_contato(cid)
+    assert app.db.contar_anexos("contato", cid) == 0
+    app.atualizar_contatos()
+    app.mostrar_pagina("novo")
+    app.painel_anexos.adicionar([Image.new("RGB", (20, 20))])
+    processar(app)
+    app.limpar_formulario()
+    assert app.painel_anexos.total() == 0
+    app.mostrar_pagina("contatos")
+    passo("imagens: painel, visualizador e seletor de área")
     app.mostrar_pagina("novo")
 
     for atalho, aba in (("backup", "_aba_backup"),):

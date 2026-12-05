@@ -17,7 +17,7 @@ SUBTITULO_PADRAO = "Solicitações de pacientes"
 # Valores em uso (a janela "Personalizar" pode trocá-los; veja nucleo/identidade.py)
 NOME_INSTITUICAO = NOME_PADRAO
 SUBTITULO = SUBTITULO_PADRAO
-VERSAO = "3.4.0"
+VERSAO = "3.5.0"
 
 # --- Barra lateral (azul-marinho) -------------------------------------
 NAVY = "#0B2A43"

@@ -20,7 +20,9 @@ import customtkinter as ctk
 from anotacoes import theme as T
 from anotacoes.nucleo import seguranca
 from anotacoes.nucleo.database import DIAS_LIXEIRA, BACKUPS_MANTER, validar_campos
+from anotacoes.interface.anexos import PainelAnexos
 from anotacoes.interface.icons import icone
+from anotacoes.nucleo.anexos import ORIGEM_SOLICITACAO
 from anotacoes.nucleo.util import (
     exibir_nome,
     formatar_data,
@@ -76,7 +78,7 @@ class PaginasExtrasMixin:
         janela = ctk.CTkToplevel(self, fg_color=T.CARD)
         janela.title(f"Editar solicitação nº {reg['id']}")
         janela.resizable(False, False)
-        centralizar(janela, self, 640, 760)
+        centralizar(janela, self, 640, 840)
         ctk.CTkFrame(janela, fg_color=T.TEAL, height=6, corner_radius=0).pack(fill="x")
 
         # Botões presos à base: em telas baixas quem encolhe é a descrição.
@@ -124,6 +126,12 @@ class PaginasExtrasMixin:
         linha_retorno.pack(side="bottom", fill="x", pady=(0, 0))
         self._ligar_mascara_data(ent_retorno)
         ent_retorno.insert(0, formatar_lembrete(reg["lembrete"]))
+        painel_anexos = PainelAnexos(
+            corpo, self, ORIGEM_SOLICITACAO,
+            aviso=("Ao marcar como atendida, as imagens são apagadas junto com os dados do "
+                   "paciente (LGPD)." if self.db.anonimizar else ""))
+        painel_anexos.pack(side="bottom", fill="x", pady=(8, 0))
+        painel_anexos.carregar(reg["id"])
         err_desc = self._rotulo_erro(corpo, lado="bottom")
         txt_desc = ctk.CTkTextbox(
             corpo, height=110, font=fonte(15), wrap="word",
@@ -158,7 +166,7 @@ class PaginasExtrasMixin:
             contato = ent_contato.get().strip()
             descricao = txt_desc.get("1.0", "end").strip()
             erros = validar_campos(nome, contato, descricao)
-            if not (nome or contato or descricao):
+            if not (nome or contato or descricao or painel_anexos.tem_itens()):
                 erros["contato"] = "Preencha ao menos um campo."
             lembrete = None
             try:
@@ -180,6 +188,7 @@ class PaginasExtrasMixin:
             except Exception as exc:
                 err_desc.configure(text=f"Não foi possível salvar: {exc}")
                 return
+            problemas = painel_anexos.aplicar(reg["id"]) if alterado else []
             janela.destroy()
             if alterado:
                 self.registrar_desfazer("edicao", {
@@ -187,7 +196,10 @@ class PaginasExtrasMixin:
                     "descricao": reg["descricao"], "lembrete": reg["lembrete"],
                     "prioridade": reg["prioridade"]}, "edição")
             self.atualizar_tudo()
-            if alterado:
+            if problemas:
+                self.toast.mostrar("Registro atualizado, mas nem todas as imagens foram salvas: "
+                                   + problemas[0], "aviso", 6000)
+            elif alterado:
                 self.toast.mostrar("Registro atualizado. Ctrl + Z desfaz.", "sucesso", 4500)
             else:
                 self.toast.mostrar("Este registro não está mais disponível.", "aviso")

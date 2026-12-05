@@ -14,6 +14,14 @@ instituição, **esses dados NÃO são anonimizados** e permanecem até alguém 
 Cuidados: o CPF aparece mascarado nas telas (use *Mostrar CPF* só quando precisar); proteja o computador (BitLocker, PIN do programa);
 os backups também guardam o caderno; apague os pacientes cujo acompanhamento terminou, conforme a regra de retenção do hospital.
 
+## Imagens anexadas
+
+Prints e fotos podem mostrar dados do paciente. Por isso, com a anonimização ligada, **marcar a solicitação como "Atendida"
+apaga também as imagens dela** (banco, arquivo compactado e backups da pasta de backups). Apagar a solicitação ou o paciente
+apaga as imagens. As imagens dos pacientes do caderno de contatos não são anonimizadas (mesma regra do caderno) e saem ao excluir o paciente.
+As imagens são reduzidas e regravadas sem metadados (EXIF/GPS). Evite anexar documentos completos: prefira capturar só a área necessária.
+Limites: 10 imagens por item; a captura usa o monitor principal; arrastar arquivos do Explorador para a janela não é suportado (use Adicionar ou Ctrl+V).
+
 ## Campos opcionais e avisos ao digitar
 Nenhum campo do formulário é obrigatório (só é preciso preencher ao menos um para salvar). O contato ganha máscara de telefone
 ao sair do campo, e o programa **avisa**, sem bloquear, quando o contato parece um CPF ou quando a descrição parece ter CPF,

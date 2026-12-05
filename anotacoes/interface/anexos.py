@@ -1,0 +1,471 @@
+"""
+anexos.py (interface)
+---------------------
+Painel de IMAGENS ANEXADAS, usado no formulário de nova solicitação, na janela de edição e no caderno
+de contatos ativos. Três jeitos de anexar, todos com VÁRIAS imagens de uma vez:
+
+  - Adicionar   escolhe um ou mais arquivos (png, jpg, bmp, gif, webp, tif);
+  - Colar       Ctrl+V com uma imagem copiada (print, "Copiar imagem" do navegador) ou arquivos
+                copiados no Explorador de Arquivos;
+  - Capturar    esconde o programa, fotografa a tela e deixa arrastar o mouse sobre a área desejada.
+
+Modo "em espera" (formulários): as imagens só vão para o banco quando o registro é salvo
+(`aplicar`); cancelar descarta. Modo "imediato" (caderno de contatos): grava e apaga na hora.
+"""
+
+import logging
+import tkinter as tk
+from tkinter import filedialog
+from typing import Optional
+
+import customtkinter as ctk
+
+from anotacoes import theme as T
+from anotacoes.interface.icons import icone
+from anotacoes.interface.widgets import centralizar, fonte, tornar_modal
+from anotacoes.nucleo import anexos as na
+from anotacoes.nucleo import area_transferencia as at
+
+log = logging.getLogger(__name__)
+
+LADO_MINIATURA = 84
+COLUNAS = 6
+TIPOS_ARQUIVO = [("Imagens", " ".join(f"*{e}" for e in na.EXTENSOES)), ("Todos os arquivos", "*.*")]
+
+
+class PainelAnexos(ctk.CTkFrame):
+    """Cabeçalho com os três botões + grade de miniaturas (clique abre; × remove)."""
+
+    def __init__(self, pai, app, origem: str, origem_id: Optional[int] = None,
+                 imediato: bool = False, aviso: str = ""):
+        super().__init__(pai, fg_color="transparent")
+        self.app = app
+        self.origem = origem
+        self.origem_id = origem_id
+        self.imediato = imediato
+        self.itens: list = []           # dict: id (None = ainda não gravada), imagem, thumb
+        self._removidos: list = []      # ids a apagar ao aplicar (modo em espera)
+        self._ocupado = False
+
+        topo = ctk.CTkFrame(self, fg_color="transparent")
+        topo.pack(fill="x")
+        self.lbl_titulo = ctk.CTkLabel(topo, text="", font=fonte(13, "bold"),
+                                       text_color=T.TEXTO, anchor="w")
+        self.lbl_titulo.pack(side="left")
+        self.btn_capturar = self._botao(topo, "Capturar tela", "crop", self.capturar)
+        self.btn_colar = self._botao(topo, "Colar (Ctrl+V)", "clipboard", self.colar)
+        self.btn_adicionar = self._botao(topo, "Adicionar imagens", "image", self.escolher_arquivos)
+        for b in (self.btn_capturar, self.btn_colar, self.btn_adicionar):
+            b.pack(side="right", padx=(6, 0))
+
+        self.grade = ctk.CTkFrame(self, fg_color="transparent")
+        self.lbl_aviso = ctk.CTkLabel(self, text=aviso, font=fonte(11), text_color=T.TEXTO_SUAVE,
+                                      anchor="w", wraplength=520)
+        if aviso:
+            self.lbl_aviso.pack(fill="x", pady=(4, 0))
+        self._atualizar_titulo()
+
+        try:
+            self.winfo_toplevel().bind("<Control-v>", self._ao_colar, add="+")
+        except Exception:
+            log.debug("Atalho Ctrl+V das imagens indisponível", exc_info=True)
+
+    @staticmethod
+    def _botao(pai, texto, nome_icone, comando):
+        return ctk.CTkButton(
+            pai, text=texto, height=30, corner_radius=8, font=fonte(12, "bold"),
+            image=icone(nome_icone, T.TEAL, 16), compound="left",
+            fg_color=T.TEAL_CLARO, hover_color=T.TEAL_BORDA, text_color=T.TEAL,
+            command=comando)
+
+    # ------------------------------------------------------------------
+    # Estado
+    # ------------------------------------------------------------------
+    def tem_itens(self) -> bool:
+        return bool(self.itens)
+
+    def total(self) -> int:
+        return len(self.itens)
+
+    def _atualizar_titulo(self) -> None:
+        self.lbl_titulo.configure(text=f"Imagens ({len(self.itens)}/{na.MAX_ANEXOS})")
+
+    def _avisar(self, texto: str, tipo: str = "aviso") -> None:
+        try:
+            self.app.toast.mostrar(texto, tipo, 5000)
+        except Exception:
+            log.warning(texto)
+
+    def carregar(self, origem_id: Optional[int], forcar: bool = False) -> None:
+        """Mostra as imagens já gravadas do item (None: painel vazio). No modo imediato o painel
+        já está em dia com o banco, então recarregar o mesmo item só acontece com `forcar`."""
+        if self.imediato and not forcar and origem_id is not None and origem_id == self.origem_id:
+            return
+        self.origem_id = origem_id
+        self._removidos = []
+        self.itens = []
+        if origem_id is not None:
+            for aid, nome, _quando, formato, larg, alt, _tam in self.app.db.listar_anexos(
+                    self.origem, origem_id):
+                achado = self.app.db.obter_anexo(aid)
+                if achado:
+                    self.itens.append(self._novo_item(
+                        aid, na.Imagem(nome, formato, larg, alt, achado[2])))
+        self._desenhar()
+
+    def limpar(self) -> None:
+        self.itens, self._removidos, self.origem_id = [], [], None
+        self._desenhar()
+
+    def estado(self) -> list:
+        """Imagens ainda não gravadas (para não perdê-las ao trocar o tema do programa)."""
+        return [i["imagem"] for i in self.itens if i["id"] is None]
+
+    def restaurar(self, imagens: list) -> None:
+        for img in imagens:
+            self.itens.append(self._novo_item(None, img))
+        self._desenhar()
+
+    def _novo_item(self, aid, imagem) -> dict:
+        thumb = None
+        try:
+            pil = na.miniatura(imagem.dados, LADO_MINIATURA)
+            thumb = ctk.CTkImage(light_image=pil, size=pil.size)
+        except Exception:
+            log.debug("Miniatura indisponível", exc_info=True)
+        return {"id": aid, "imagem": imagem, "thumb": thumb}
+
+    # ------------------------------------------------------------------
+    # Entrada de imagens
+    # ------------------------------------------------------------------
+    def adicionar(self, fontes: list) -> int:
+        """Adiciona arquivos (caminhos) ou imagens do Pillow. Devolve quantas entraram; os
+        problemas (arquivo inválido, limite de imagens) viram um único aviso."""
+        problemas, entraram = [], 0
+        for fonte_img in fontes:
+            if len(self.itens) >= na.MAX_ANEXOS:
+                problemas.append(f"Limite de {na.MAX_ANEXOS} imagens por item.")
+                break
+            try:
+                imagem = na.preparar_imagem(fonte_img)
+                aid = None
+                if self.imediato and self.origem_id is not None:
+                    aid = self.app.db.adicionar_anexo(self.origem, self.origem_id, imagem)
+                self.itens.append(self._novo_item(aid, imagem))
+                entraram += 1
+            except ValueError as exc:
+                problemas.append(str(exc))
+            except Exception as exc:
+                log.warning("Falha ao anexar imagem", exc_info=True)
+                problemas.append(f"Não foi possível anexar: {exc}")
+        self._desenhar()
+        if problemas:
+            self._avisar(" ".join(dict.fromkeys(problemas)), "aviso")
+        elif entraram:
+            self._avisar(f"{entraram} imagem(ns) anexada(s)." if entraram > 1
+                         else "Imagem anexada.", "sucesso")
+        return entraram
+
+    def escolher_arquivos(self) -> None:
+        if not self._pode_anexar():
+            return
+        caminhos = filedialog.askopenfilenames(title="Escolher imagens", filetypes=TIPOS_ARQUIVO)
+        if caminhos:
+            self.adicionar(list(caminhos))
+
+    def colar(self) -> None:
+        if not self._pode_anexar():
+            return
+        fontes = at.ler_imagens()
+        if fontes:
+            self.adicionar(fontes)
+        else:
+            self._avisar("Não há imagem na área de transferência. Copie uma imagem ou "
+                         "arquivos de imagem e tente de novo.")
+
+    def _pode_anexar(self) -> bool:
+        if self.imediato and self.origem_id is None:
+            self._avisar("Escolha um paciente primeiro.")
+            return False
+        return True
+
+    @staticmethod
+    def _campo_de_texto(widget) -> bool:
+        return isinstance(widget, (tk.Entry, tk.Text))
+
+    def _tem_texto_na_area(self) -> bool:
+        try:
+            return bool(self.clipboard_get())
+        except Exception:
+            return False
+
+    def _ao_colar(self, _evento=None):
+        """Ctrl+V em qualquer lugar da janela: se a área de transferência tem imagem, anexa.
+        Texto continua sendo colado normalmente nos campos (sem "break")."""
+        try:
+            if (not self.winfo_exists() or not self.winfo_ismapped()
+                    or self.app.esta_bloqueado()):
+                return None
+            if self.imediato and self.origem_id is None:
+                return None
+            try:
+                foco = self.focus_get()
+            except Exception:
+                foco = None
+            if self._campo_de_texto(foco) and self._tem_texto_na_area():
+                return None
+            fontes = at.ler_imagens()
+            if not fontes:
+                return None
+            self.adicionar(fontes)
+            return "break"
+        except Exception:
+            log.debug("Ctrl+V de imagem ignorado", exc_info=True)
+            return None
+
+    # ------------------------------------------------------------------
+    # Captura de tela
+    # ------------------------------------------------------------------
+    def capturar(self) -> None:
+        """Esconde o programa, fotografa a tela e deixa escolher a área."""
+        if not self._pode_anexar() or self._ocupado:
+            return
+        self._ocupado = True
+        janela = self.winfo_toplevel()
+        escondidas = []
+        for j in dict.fromkeys((self.app, janela)):
+            try:
+                if str(j.state()) != "withdrawn":
+                    j.withdraw()
+                    escondidas.append(j)
+            except Exception:
+                log.debug("Não foi possível esconder a janela", exc_info=True)
+
+        def retomar():
+            self._ocupado = False
+            for j in escondidas:
+                try:
+                    j.deiconify()
+                except Exception:
+                    log.debug("Não foi possível reexibir a janela", exc_info=True)
+            try:
+                if janela is not self.app:
+                    janela.grab_set()
+                janela.focus_force()
+            except Exception:
+                log.debug("Foco após a captura", exc_info=True)
+
+        def concluir(recorte):
+            retomar()
+            if recorte is not None:
+                self.adicionar([recorte])
+
+        def fotografar():
+            try:
+                tela = at.capturar_tela()
+            except RuntimeError as exc:
+                retomar()
+                self._avisar(str(exc), "erro")
+                return
+            try:
+                SeletorDeArea(self.app, tela, concluir)
+            except Exception:
+                log.warning("Seletor de área falhou", exc_info=True)
+                retomar()
+                self._avisar("Não foi possível abrir a captura de tela.", "erro")
+
+        # pequena espera para a janela sumir da tela antes da foto
+        self.app.after(450, fotografar)
+
+    # ------------------------------------------------------------------
+    # Remoção e gravação
+    # ------------------------------------------------------------------
+    def _remover(self, item: dict) -> None:
+        if item not in self.itens:
+            return
+        if item["id"] is not None:
+            if self.imediato:
+                try:
+                    self.app.db.excluir_anexo(item["id"])
+                except Exception as exc:
+                    self._avisar(f"Não foi possível remover: {exc}", "erro")
+                    return
+            else:
+                self._removidos.append(item["id"])
+        self.itens.remove(item)
+        self._desenhar()
+
+    def aplicar(self, origem_id: int) -> list:
+        """Modo em espera: grava as novas imagens e apaga as removidas. Devolve os problemas
+        (lista vazia = tudo certo)."""
+        problemas = []
+        for aid in self._removidos:
+            try:
+                self.app.db.excluir_anexo(aid)
+            except Exception as exc:
+                problemas.append(str(exc))
+        self._removidos = []
+        for item in self.itens:
+            if item["id"] is None:
+                try:
+                    item["id"] = self.app.db.adicionar_anexo(self.origem, origem_id, item["imagem"])
+                except Exception as exc:
+                    problemas.append(str(exc))
+        self.origem_id = origem_id
+        return problemas
+
+    # ------------------------------------------------------------------
+    # Desenho
+    # ------------------------------------------------------------------
+    def _desenhar(self) -> None:
+        self._atualizar_titulo()
+        for filho in list(self.grade.winfo_children()):
+            filho.destroy()
+        if not self.itens:
+            self.grade.pack_forget()
+            return
+        if self.lbl_aviso.winfo_ismapped():
+            self.grade.pack(fill="x", pady=(6, 0), before=self.lbl_aviso)
+        else:
+            self.grade.pack(fill="x", pady=(6, 0))
+        for i, item in enumerate(self.itens):
+            celula = ctk.CTkFrame(self.grade, fg_color=T.SUPERFICIE, corner_radius=8,
+                                  border_width=1, border_color=T.BORDA)
+            celula.grid(row=i // COLUNAS, column=i % COLUNAS, padx=(0, 8), pady=(0, 8), sticky="n")
+            ctk.CTkButton(
+                celula, text="" if item["thumb"] else "Imagem", image=item["thumb"],
+                width=LADO_MINIATURA, height=LADO_MINIATURA, corner_radius=6,
+                fg_color="transparent", hover_color=T.TEAL_CLARO, text_color=T.TEXTO,
+                command=lambda it=item: self.ver(it),
+            ).pack(padx=4, pady=(4, 0))
+            base = ctk.CTkFrame(celula, fg_color="transparent")
+            base.pack(fill="x", padx=4, pady=(0, 4))
+            ctk.CTkLabel(base, text=na.formatar_tamanho(item["imagem"].tamanho),
+                         font=fonte(11), text_color=T.TEXTO_SUAVE).pack(side="left")
+            ctk.CTkButton(
+                base, text="×", width=26, height=22, corner_radius=6, font=fonte(14, "bold"),
+                fg_color=T.VERMELHO_CLARO, hover_color=T.VERMELHO, text_color=T.VERMELHO,
+                command=lambda it=item: self._remover(it),
+            ).pack(side="right")
+
+    def ver(self, item: dict) -> None:
+        VisualizadorImagem(self.app, item["imagem"].nome, item["imagem"].dados)
+
+
+class VisualizadorImagem(ctk.CTkToplevel):
+    """Mostra a imagem ampliada (cabe na tela) e permite salvar uma cópia."""
+
+    def __init__(self, app, nome: str, dados: bytes):
+        super().__init__(app, fg_color=T.CARD)
+        self.title(nome or "Imagem")
+        self.nome, self.dados = nome or "imagem", dados
+        pil = na.abrir_para_exibir(dados)
+        larg, alt = pil.size
+        escala = min(1.0, app.winfo_screenwidth() * 0.8 / larg, app.winfo_screenheight() * 0.7 / alt)
+        tam = (max(1, int(larg * escala)), max(1, int(alt * escala)))
+        self._img = ctk.CTkImage(light_image=pil.convert("RGBA"), size=tam)
+        ctk.CTkLabel(self, text="", image=self._img).pack(padx=20, pady=(20, 8))
+        barra = ctk.CTkFrame(self, fg_color="transparent")
+        barra.pack(fill="x", padx=20, pady=(0, 18))
+        ctk.CTkLabel(barra, text=f"{self.nome}  •  {larg} × {alt} px", font=fonte(12),
+                     text_color=T.TEXTO_SUAVE).pack(side="left")
+        ctk.CTkButton(barra, text="Fechar", width=90, height=34, corner_radius=8,
+                      fg_color="transparent", text_color=T.TEXTO_SUAVE, border_width=2,
+                      border_color=T.BORDA_FORTE, hover_color=T.FUNDO,
+                      command=self.destroy).pack(side="right")
+        ctk.CTkButton(barra, text="Salvar cópia…", width=130, height=34, corner_radius=8,
+                      fg_color=T.TEAL, hover_color=T.TEAL_ESCURO, text_color=T.SOBRE_COR,
+                      command=self.salvar_copia).pack(side="right", padx=8)
+        centralizar(self, app, tam[0] + 40, tam[1] + 110)
+        tornar_modal(self, app)
+
+    def salvar_copia(self) -> None:
+        extensao = ".png" if self.dados[:4] == b"\x89PNG" else ".jpg"
+        base = self.nome.rsplit(".", 1)[0] or "imagem"
+        caminho = filedialog.asksaveasfilename(
+            parent=self, title="Salvar imagem", defaultextension=extensao,
+            initialfile=base + extensao, filetypes=[("Imagem", f"*{extensao}")])
+        if not caminho:
+            return
+        try:
+            with open(caminho, "wb") as arq:
+                arq.write(self.dados)
+        except OSError as exc:
+            log.warning("Falha ao salvar a imagem: %s", exc)
+
+
+class SeletorDeArea(tk.Toplevel):
+    """Tela cheia escurecida sobre a foto da tela: arraste para escolher a área.
+    Esc ou botão direito cancelam; Enter ou duplo clique usam a tela inteira."""
+
+    MINIMO = 8
+
+    def __init__(self, app, imagem, ao_concluir):
+        super().__init__(app)
+        from PIL import ImageEnhance, ImageTk
+        self._imagem, self._ao_concluir, self._feito = imagem, ao_concluir, False
+        self._ini: Optional[tuple] = None
+        self._ret = None
+        largura, altura = self.winfo_screenwidth(), self.winfo_screenheight()
+        self._fx, self._fy = imagem.width / largura, imagem.height / altura
+        self.overrideredirect(True)
+        self.attributes("-topmost", True)
+        self.geometry(f"{largura}x{altura}+0+0")
+        escura = ImageEnhance.Brightness(imagem.resize((largura, altura))).enhance(0.5)
+        self._foto = ImageTk.PhotoImage(escura)
+        self.canvas = tk.Canvas(self, width=largura, height=altura, highlightthickness=0,
+                                cursor="crosshair", bg="black")
+        self.canvas.pack()
+        self.canvas.create_image(0, 0, anchor="nw", image=self._foto)
+        self.canvas.create_text(
+            largura // 2, 36, fill="white", font=(T.FONTE, 16, "bold"),
+            text="Arraste para escolher a área  •  Enter: tela inteira  •  Esc: cancelar")
+        self.canvas.bind("<ButtonPress-1>", self._apertou)
+        self.canvas.bind("<B1-Motion>", self._moveu)
+        self.canvas.bind("<ButtonRelease-1>", self._soltou)
+        self.canvas.bind("<Double-Button-1>", lambda _e: self._concluir(None))
+        self.canvas.bind("<Button-3>", lambda _e: self._cancelar())
+        for alvo in (self, self.canvas):
+            alvo.bind("<Escape>", lambda _e: self._cancelar())
+            alvo.bind("<Return>", lambda _e: self._concluir(None))
+        self.focus_force()
+        self.canvas.focus_set()
+
+    def _apertou(self, e) -> None:
+        self._ini = (e.x, e.y)
+
+    def _moveu(self, e) -> None:
+        if not self._ini:
+            return
+        if self._ret:
+            self.canvas.delete(self._ret)
+        self._ret = self.canvas.create_rectangle(
+            self._ini[0], self._ini[1], e.x, e.y, outline="#2DD4BF", width=2)
+
+    def _soltou(self, e) -> None:
+        if not self._ini:
+            return
+        x0, y0 = self._ini
+        self._ini = None
+        if abs(e.x - x0) < self.MINIMO or abs(e.y - y0) < self.MINIMO:
+            return                      # só um clique: continua esperando a seleção
+        self._concluir((min(x0, e.x), min(y0, e.y), max(x0, e.x), max(y0, e.y)))
+
+    def _concluir(self, caixa) -> None:
+        if self._feito:
+            return
+        self._feito = True
+        recorte = self._imagem
+        if caixa is not None:
+            x0, y0, x1, y1 = caixa
+            recorte = self._imagem.crop((int(x0 * self._fx), int(y0 * self._fy),
+                                         int(x1 * self._fx), int(y1 * self._fy)))
+        self.destroy()
+        self._ao_concluir(recorte)
+
+    def _cancelar(self) -> None:
+        if self._feito:
+            return
+        self._feito = True
+        self.destroy()
+        self._ao_concluir(None)

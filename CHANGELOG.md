@@ -3,6 +3,15 @@
 Formato: versão mais recente primeiro. As versões são publicadas em **Releases**
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
+## 3.5.0 — Imagens anexadas
+* **Anexar imagens** (várias de uma vez) às solicitações e aos pacientes de "Contatos ativos", de três jeitos:
+  **Adicionar imagens** (escolhe vários arquivos), **Colar** (Ctrl+V com um print ou arquivos copiados) e
+  **Capturar tela** (o programa some, a tela é fotografada e você arrasta o mouse sobre a área; Esc cancela, Enter usa a tela inteira).
+* Até 10 imagens por item. Cada uma é reduzida (máx. 1600 px), regravada em PNG/JPEG e **sem metadados** (EXIF/GPS). Miniaturas com clique para ampliar e "Salvar cópia".
+* **LGPD**: ao marcar a solicitação como "Atendida" (anonimização ligada) as imagens dela são **apagadas**, inclusive dos backups; apagar a solicitação ou o paciente apaga as imagens.
+  As imagens do caderno de contatos seguem a regra do caderno (sem anonimização).
+* Formulários gravam as imagens só ao salvar (cancelar descarta); o caderno grava na hora. Trocar o tema não perde imagens ainda não salvas.
+
 ## 3.4.0 — Contatos ativos
 * **Nova página "Contatos ativos"**: caderno das ligações e mensagens de WhatsApp com pacientes em acompanhamento.
   Lista (Nome, CPF mascarado, Telefone) à esquerda; à direita, os dados do paciente, a observação geral e o histórico
