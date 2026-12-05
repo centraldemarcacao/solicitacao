@@ -130,7 +130,9 @@ def main() -> int:
     # --- imagens anexadas: painel, miniaturas, visualizador e seletor de área (Tk real) ---
     from PIL import Image
     from anotacoes.interface import anexos as anexos_gui
+    app._mostrar_contato(cid)
     painel = app.painel_anexos_contato
+    assert painel.origem_id == cid, "painel sem paciente"
     painel.adicionar([Image.new("RGB", (300, 200), (10, 120, 200)),
                       Image.new("RGBA", (50, 50), (0, 0, 0, 0))])
     processar(app)
