@@ -55,9 +55,9 @@ class PainelAnexos(ctk.CTkFrame):
                                        text_color=T.TEXTO, anchor="w")
         self.lbl_titulo.pack(side="left")
         self.btn_capturar = self._botao(topo, "Capturar tela", "crop", self.capturar)
-        self.btn_colar = self._botao(topo, "Colar (Ctrl+V)", "clipboard", self.colar)
         self.btn_adicionar = self._botao(topo, "Adicionar imagens", "image", self.escolher_arquivos)
-        for b in (self.btn_capturar, self.btn_colar, self.btn_adicionar):
+        # Colar não tem botão: Ctrl+V continua funcionando (veja `_ao_colar`); `colar()` segue disponível.
+        for b in (self.btn_capturar, self.btn_adicionar):
             b.pack(side="right", padx=(6, 0))
 
         self.grade = ctk.CTkFrame(self, fg_color="transparent")
@@ -91,6 +91,8 @@ class PainelAnexos(ctk.CTkFrame):
 
     def _atualizar_titulo(self) -> None:
         extra = "  •  miniaturas ocultas (janela baixa)" if self._resumido and self.itens else ""
+        if not self.itens:
+            extra = "  •  Ctrl+V cola"
         self.lbl_titulo.configure(text=f"Imagens ({len(self.itens)}/{na.MAX_ANEXOS}){extra}")
 
     def _avisar(self, texto: str, tipo: str = "aviso") -> None:
@@ -364,6 +366,37 @@ class PainelAnexos(ctk.CTkFrame):
 
     def ver(self, item: dict) -> None:
         VisualizadorImagem(self.app, item["imagem"].nome, item["imagem"].dados)
+
+
+class GaleriaImagens(ctk.CTkFrame):
+    """Só para ver: miniaturas das imagens de um item (clique amplia). Não edita nada."""
+
+    LADO = 64
+    COLUNAS = 8
+
+    def __init__(self, pai, janela, imagens: list):
+        """`imagens`: lista de `anexos.Imagem`. `janela` é quem abre o visualizador."""
+        super().__init__(pai, fg_color="transparent")
+        ctk.CTkLabel(self, text=f"IMAGENS ANEXADAS ({len(imagens)})", font=fonte(11, "bold"),
+                     text_color=T.TEXTO_SUAVE, anchor="w").pack(anchor="w", pady=(0, 6))
+        grade = ctk.CTkFrame(self, fg_color="transparent")
+        grade.pack(fill="x")
+        self._fotos = []                  # mantém as miniaturas vivas
+        for i, imagem in enumerate(imagens):
+            thumb = None
+            try:
+                pil = na.miniatura(imagem.dados, self.LADO)
+                thumb = ctk.CTkImage(light_image=pil, size=pil.size)
+                self._fotos.append(thumb)
+            except Exception:
+                log.debug("Miniatura indisponível", exc_info=True)
+            ctk.CTkButton(
+                grade, text="" if thumb else "Imagem", image=thumb, width=self.LADO + 8,
+                height=self.LADO + 8, corner_radius=8, fg_color=T.SUPERFICIE,
+                hover_color=T.TEAL_CLARO, border_width=1, border_color=T.BORDA,
+                text_color=T.TEXTO,
+                command=lambda im=imagem: VisualizadorImagem(janela, im.nome, im.dados),
+            ).grid(row=i // self.COLUNAS, column=i % self.COLUNAS, padx=(0, 6), pady=(0, 6))
 
 
 class VisualizadorImagem(ctk.CTkToplevel):

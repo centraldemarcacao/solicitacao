@@ -4,6 +4,8 @@ Formato: versão mais recente primeiro. As versões são publicadas em **Release
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
 ## 3.5.0 — Imagens anexadas
+* A janela de detalhes da solicitação mostra as imagens anexadas (clique amplia), sem precisar abrir a edição.
+* O botão "Colar (Ctrl+V)" foi escondido; Ctrl+V continua colando imagens (o painel lembra isso quando está vazio).
 * Correção: com imagens anexadas em janela baixa a caixa da descrição podia sumir. Miniaturas menores (48 px, "×" sobre o canto), altura mínima da janela remedida a cada imagem e, se nem a tela inteira bastar, as miniaturas são recolhidas (a descrição vem sempre primeiro).
 * **Anexar imagens** (várias de uma vez) às solicitações e aos pacientes de "Contatos ativos", de três jeitos:
   **Adicionar imagens** (escolhe vários arquivos), **Colar** (Ctrl+V com um print ou arquivos copiados) e
