@@ -182,6 +182,22 @@ def main() -> int:
     processar(app)
     app.limpar_formulario()
     assert app.painel_anexos.total() == 0
+    sid = app.db.inserir("Detalhe", "1", "com imagem")
+    app.db.adicionar_anexo("solicitacao", sid, anexos_gui.na.preparar_imagem(Image.new("RGB", (80, 60))))
+    app.ver_detalhes(sid)
+    processar(app)
+    det = [w for w in app.winfo_children() if isinstance(w, gui.ctk.CTkToplevel)][-1]
+
+    def _achar(w, tipo):
+        out = [w] if isinstance(w, tipo) else []
+        for f in w.winfo_children():
+            out += _achar(f, tipo)
+        return out
+    assert _achar(det, anexos_gui.GaleriaImagens), "detalhes sem a galeria de imagens"
+    assert det.winfo_height() > 0
+    det.destroy()
+    app.db.excluir(sid)
+    app.db.apagar_definitivamente([sid])
     app.mostrar_pagina("contatos")
     passo("imagens: painel, visualizador e seletor de área")
     app.mostrar_pagina("novo")

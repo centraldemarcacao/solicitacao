@@ -1644,6 +1644,17 @@ ui_anexos.at.ler_imagens = lambda: [_PIL.new("RGB", (12, 12), (1, 1, 1))]
 pe.colar(); ui_anexos.at.ler_imagens = _colar_orig
 next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
 check(app.db.contar_anexos("solicitacao", novo_id) == 2, "imagens: salvar a edição aplica remoção e adição")
+# detalhes: imagens visíveis sem precisar editar (somente leitura)
+app.ver_detalhes(novo_id); det = app.kids[-1]
+gal = achar(det, "GaleriaImagens")
+check(len(gal) == 1 and len(achar(gal[0], "CTkButton")) == 2, "imagens: detalhes mostra as miniaturas sem precisar editar")
+check(not any("Colar" in str(b._cfg.get("text", "")) for b in achar(app.painel_anexos, "CTkButton")), "imagens: botão Colar oculto (Ctrl+V continua)")
+achar(gal[0], "CTkButton")[0].invoke()
+check(type(det.kids[-1]).__name__ == "VisualizadorImagem", "imagens: clicar na miniatura dos detalhes amplia")
+det.kids[-1].destroy(); det.destroy()
+app.ver_detalhes(sem_nome[0][0]); det = app.kids[-1]
+check(not achar(det, "GaleriaImagens"), "imagens: detalhes sem imagens não mostra a galeria")
+det.destroy()
 # atender apaga as imagens (LGPD)
 app._definir_status([novo_id], "Atendida")
 check(app.db.contar_anexos("solicitacao", novo_id) == 0, "imagens: atender apaga as imagens da solicitação")

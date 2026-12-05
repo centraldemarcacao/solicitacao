@@ -40,7 +40,7 @@ from anotacoes.interface.mixins.contatos import ContatosMixin as ContatosAtivosM
 from anotacoes.interface.mixins.pausas import PausasMixin
 from anotacoes.interface.mixins.primeiro_uso import PrimeiroUsoMixin
 from anotacoes.interface.mixins.resumo import ResumoMixin
-from anotacoes.interface.anexos import PainelAnexos
+from anotacoes.interface.anexos import GaleriaImagens, PainelAnexos
 from anotacoes.interface.widgets import (
     CaixaBusca,
     CartaoNumero,
@@ -59,6 +59,7 @@ from anotacoes.interface.widgets import (
     tornar_modal,
 )
 from anotacoes.nucleo import configuracao, inicializacao, lgpd, registro_log
+from anotacoes.nucleo import anexos as na
 from anotacoes.nucleo.anexos import ORIGEM_SOLICITACAO
 from anotacoes.nucleo.database import (
     DIAS_LIXEIRA,
@@ -1640,7 +1641,13 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         janela = ctk.CTkToplevel(self, fg_color=T.FUNDO)
         janela.title(f"Solicitação nº {rid}")
         janela.resizable(False, False)
-        centralizar(janela, self, 640, 600)
+        imagens = []
+        for aid, *_ in self.db.listar_anexos(ORIGEM_SOLICITACAO, rid):
+            achado = self.db.obter_anexo(aid)
+            if achado:
+                imagens.append(na.Imagem(achado[0], achado[1], 0, 0, achado[2]))
+        linhas_img = -(-len(imagens) // GaleriaImagens.COLUNAS)
+        centralizar(janela, self, 640, 600 + (60 + 72 * linhas_img if imagens else 0))
 
         banda = ctk.CTkFrame(janela, fg_color=T.NAVY, corner_radius=0)
         banda.pack(fill="x")
@@ -1678,6 +1685,10 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
                 bloco, text=valor, font=fonte(14, "bold"), text_color=T.TEXTO,
                 anchor="w", wraplength=170,
             )).pack(anchor="w")
+
+        if imagens:     # logo acima dos botões; em telas baixas quem encolhe é a descrição
+            GaleriaImagens(janela, janela, imagens).pack(
+                side="bottom", fill="x", padx=28, pady=(0, 12))
 
         titulo_desc = ctk.CTkFrame(janela, fg_color="transparent")
         titulo_desc.pack(fill="x", padx=28, pady=(16, 6))
