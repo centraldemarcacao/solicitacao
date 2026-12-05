@@ -14,6 +14,7 @@ from datetime import datetime
 import customtkinter as ctk
 
 from anotacoes import theme as T
+from anotacoes.interface.anexos import PainelAnexos
 from anotacoes.interface.widgets import (
     CaixaBusca,
     DialogoConfirmacao,
@@ -23,6 +24,7 @@ from anotacoes.interface.widgets import (
     fonte,
     tornar_modal,
 )
+from anotacoes.nucleo import anexos as na
 from anotacoes.nucleo import contatos as nc
 from anotacoes.nucleo.util import formatar_cpf, mascarar_cpf, plural
 
@@ -138,6 +140,11 @@ class ContatosMixin:
             b.pack(side="right", padx=(8, 0))
             self._botoes_contato.append(b)
 
+        self.painel_anexos_contato = PainelAnexos(
+            direita, self, na.ORIGEM_CONTATO, imediato=True,
+            aviso="As imagens ficam só neste computador e saem junto com o paciente, ao excluí-lo.")
+        self.painel_anexos_contato.pack(fill="x", padx=20, pady=(0, 10))
+
         self.tabela_historico = TabelaRegistros(
             direita,
             [("quando", "Quando", 140, False), ("tipo", "Tipo", 100, False),
@@ -208,6 +215,7 @@ class ContatosMixin:
             self.btn_cpf.configure(state="disabled", text="Mostrar CPF")
             self.tabela_historico.preencher([])
             self.tabela_historico.mostrar_vazio("Sem paciente escolhido", "O histórico aparece aqui.")
+            self.painel_anexos_contato.carregar(None)
             return
         _id, _criado, nome, cpf, telefone, obs = dados
         partes = []
@@ -220,6 +228,7 @@ class ContatosMixin:
         self.lbl_contato_obs.configure(text=obs)
         self.btn_cpf.configure(state="normal" if cpf else "disabled",
                                text="Ocultar CPF" if self._cpf_visivel else "Mostrar CPF")
+        self.painel_anexos_contato.carregar(_id)
         historico = self.db.listar_interacoes(_id)
         self.tabela_historico.preencher([
             (str(h[0]), (quando_para_tela(h[1]), h[2], h[3]), "neutra") for h in historico])
@@ -269,10 +278,12 @@ class ContatosMixin:
         if not dados:
             return
         total = len(self.db.listar_interacoes(escolhido))
+        imagens = self.db.contar_anexos(na.ORIGEM_CONTATO, escolhido)
         if not DialogoConfirmacao.perguntar(
                 self, "Excluir o paciente?", dados[2] or "Sem nome",
                 "O paciente e o histórico de contatos"
                 + (f" ({plural(total, 'registro', 'registros')})" if total else "")
+                + (f" e {plural(imagens, 'imagem anexada', 'imagens anexadas')}" if imagens else "")
                 + " serão apagados de vez. Isso não pode ser desfeito.",
                 "Excluir", nome_icone="trash", cor=T.VERMELHO, cor_hover=T.VERMELHO_HOVER,
                 cor_clara=T.VERMELHO_CLARO):

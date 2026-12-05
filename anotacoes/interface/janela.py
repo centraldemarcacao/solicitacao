@@ -40,6 +40,7 @@ from anotacoes.interface.mixins.contatos import ContatosMixin as ContatosAtivosM
 from anotacoes.interface.mixins.pausas import PausasMixin
 from anotacoes.interface.mixins.primeiro_uso import PrimeiroUsoMixin
 from anotacoes.interface.mixins.resumo import ResumoMixin
+from anotacoes.interface.anexos import PainelAnexos
 from anotacoes.interface.widgets import (
     CaixaBusca,
     CartaoNumero,
@@ -58,6 +59,7 @@ from anotacoes.interface.widgets import (
     tornar_modal,
 )
 from anotacoes.nucleo import configuracao, inicializacao, lgpd, registro_log
+from anotacoes.nucleo.anexos import ORIGEM_SOLICITACAO
 from anotacoes.nucleo.database import (
     DIAS_LIXEIRA,
     MAX_DESCRICAO,
@@ -441,6 +443,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             "descricao": self.txt_desc.get("1.0", "end").strip(),
             "retorno": self.ent_retorno.get(),
             "urgente": bool(self.chk_urgente.get()),
+            "anexos": self.painel_anexos.estado(),
         }
 
     def _restaurar_estado(self, e: dict) -> None:
@@ -457,6 +460,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             self.txt_desc.insert("1.0", e["descricao"])
         if e["urgente"]:
             self.chk_urgente.select()
+        self.painel_anexos.restaurar(e.get("anexos", []))
         self._atualizar_contador()
         self.mostrar_pagina(e["pagina"])
         self.atualizar_tudo()
@@ -800,6 +804,11 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         linha_retorno.pack(side="bottom", fill="x", pady=(0, 0))
         self._registrar_campo(self.ent_retorno, self.err_retorno)
         self._ligar_mascara_data(self.ent_retorno)
+        self.painel_anexos = PainelAnexos(
+            f, self, ORIGEM_SOLICITACAO,
+            aviso=("Ao marcar como atendida, as imagens são apagadas junto com os dados do "
+                   "paciente (LGPD)." if self.db.anonimizar else ""))
+        self.painel_anexos.pack(side="bottom", fill="x", pady=(8, 0))
         self.err_desc = self._rotulo_erro(f, lado="bottom")
 
         self.txt_desc = ctk.CTkTextbox(
@@ -1062,7 +1071,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self._limpar_todos_erros()
         erros = validar_campos(nome, contato, descricao)
         lembrete = None
-        if not (nome or contato or descricao):
+        if not (nome or contato or descricao or self.painel_anexos.tem_itens()):
             self.toast.mostrar("Preencha ao menos um campo para salvar.", "aviso")
             self.ent_contato.focus_set()
             return
@@ -1083,14 +1092,20 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             return
 
         try:
-            self.db.inserir(nome, contato, descricao, lembrete, self._prioridade_do_formulario())
+            novo_id = self.db.inserir(
+                nome, contato, descricao, lembrete, self._prioridade_do_formulario())
         except Exception as exc:
             self.toast.mostrar(f"Não foi possível salvar: {exc}", "erro", 6000)
             return
+        problemas = self.painel_anexos.aplicar(novo_id)
 
         self.limpar_formulario()
         self.atualizar_tudo()
-        self.toast.mostrar("Registro salvo com sucesso.", "sucesso")
+        if problemas:
+            self.toast.mostrar("Registro salvo, mas nem todas as imagens foram anexadas: "
+                               + problemas[0], "aviso", 6000)
+        else:
+            self.toast.mostrar("Registro salvo com sucesso.", "sucesso")
         self.ent_contato.focus_set()
 
     def _prioridade_do_formulario(self) -> str:
@@ -1102,6 +1117,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.ent_nome.delete(0, "end")
         self.ent_retorno.delete(0, "end")
         self.txt_desc.delete("1.0", "end")
+        self.painel_anexos.limpar()
         self._limpar_todos_erros()
         self._atualizar_contador()
         self.lbl_aviso_desc.configure(text="")
@@ -1515,8 +1531,8 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         return DialogoConfirmacao.perguntar(
             self, "Marcar como atendida?",
             plural(quantidade, "solicitação selecionada", "solicitações selecionadas"),
-            "Por segurança (LGPD), nome, contato e dados pessoais da descrição serão apagados "
-            "de forma definitiva, inclusive dos backups. Isso não pode ser desfeito.",
+            "Por segurança (LGPD), nome, contato, dados pessoais da descrição e imagens anexadas "
+            "serão apagados de forma definitiva, inclusive dos backups. Isso não pode ser desfeito.",
             "Atender e anonimizar",
             nome_icone="check_circle", cor=T.VERDE, cor_hover=T.VERDE_HOVER,
             cor_clara=T.VERDE_CLARO)

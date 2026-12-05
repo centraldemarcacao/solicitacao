@@ -31,6 +31,7 @@ from typing import Iterable, List, Optional, Tuple
 
 from anotacoes.caminhos import empacotado, pasta_programa
 from anotacoes.nucleo import lgpd, seguranca
+from anotacoes.nucleo.anexos import ANEXOS_SQL, AnexosMixin
 from anotacoes.nucleo.contatos import CONTATOS_SQL, ContatosMixin
 
 log = logging.getLogger(__name__)
@@ -110,7 +111,9 @@ DROP TRIGGER IF EXISTS trg_lgpd_atendida;
 DROP TRIGGER IF EXISTS trg_lgpd_atendida_nova;
 """
 LGPD_SQL = f"""
-CREATE TRIGGER IF NOT EXISTS trg_lgpd_atendida
+DROP TRIGGER IF EXISTS trg_lgpd_atendida;
+DROP TRIGGER IF EXISTS trg_lgpd_atendida_nova;
+CREATE TRIGGER trg_lgpd_atendida
 AFTER UPDATE OF status ON solicitacoes
 WHEN NEW.status = 'Atendida' AND NEW.anonimizado_em IS NULL
 BEGIN
@@ -119,9 +122,10 @@ BEGIN
            descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL,
            anonimizado_em = strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
      WHERE id = NEW.id;
+    DELETE FROM anexos WHERE origem = 'solicitacao' AND origem_id = NEW.id;
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_lgpd_atendida_nova
+CREATE TRIGGER trg_lgpd_atendida_nova
 AFTER INSERT ON solicitacoes
 WHEN NEW.status = 'Atendida' AND NEW.anonimizado_em IS NULL
 BEGIN
@@ -130,6 +134,7 @@ BEGIN
            descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL,
            anonimizado_em = strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
      WHERE id = NEW.id;
+    DELETE FROM anexos WHERE origem = 'solicitacao' AND origem_id = NEW.id;
 END;
 """
 
@@ -271,7 +276,7 @@ def caminho_banco() -> str:
 
 
 # ======================================================================
-class Database(ContatosMixin):
+class Database(ContatosMixin, AnexosMixin):
     """Encapsula todas as operações com o banco SQLite."""
 
     def __init__(self, caminho: Optional[str] = None,
@@ -371,6 +376,7 @@ class Database(ContatosMixin):
             self._ativar_wal(conn)
             conn.executescript(SCHEMA_SQL)
             conn.executescript(CONTATOS_SQL)
+            conn.executescript(ANEXOS_SQL)
             existentes = {linha[1] for linha in conn.execute("PRAGMA table_info(solicitacoes)")}
             for coluna, definicao in COLUNAS_NOVAS.items():
                 if coluna not in existentes:
@@ -631,6 +637,7 @@ class Database(ContatosMixin):
                         (STATUS_ATENDIDA, lgpd.TEXTO_NOME,
                          lgpd.descricao_anonimizada(descricao, nome, contato, self.modo_descricao),
                          carimbo, rid))
+                    self._apagar_anexos_da_solicitacao(conn, rid)
                 alterados = len(linhas)
             else:
                 alterados = conn.execute(
@@ -812,8 +819,19 @@ class Database(ContatosMixin):
                 (STATUS_ATENDIDA, lgpd.TEXTO_NOME,
                  lgpd.descricao_anonimizada(descricao, nome, contato, self.modo_descricao),
                  carimbo, rid))
+            self._apagar_anexos_da_solicitacao(conn, rid)
             total += 1
         return total
+
+    @staticmethod
+    def _apagar_anexos_da_solicitacao(conn: sqlite3.Connection, registro_id: int) -> None:
+        """As imagens podem mostrar dados do paciente: saem junto com a anonimização.
+        (Backups antigos podem não ter a tabela de anexos.)"""
+        try:
+            conn.execute("DELETE FROM anexos WHERE origem = 'solicitacao' AND origem_id = ?",
+                         (registro_id,))
+        except sqlite3.OperationalError:
+            pass
 
     def anonimizar_atendidas(self) -> int:
         """Garante que nenhum registro atendido guarde dados do paciente (também apaga os

@@ -27,6 +27,7 @@ class TclError(Exception):
     pass
 
 SCREEN = {'w': 1920, 'h': 1080, 'dpi': 1.0}
+CLIP = {'texto': None}
 ESCALAS = []
 METODOS_OK = {
     "pack", "pack_forget", "pack_propagate", "grid", "grid_forget", "grid_propagate",
@@ -91,6 +92,13 @@ class Widget:
             self.master.kids.remove(self)
         for k in list(self.kids): k.destroy()
     def winfo_children(self): return list(self.kids)
+    def winfo_toplevel(self):
+        w = self
+        while getattr(w, 'master', None) is not None: w = w.master
+        return w
+    def clipboard_get(self):
+        if CLIP.get('texto') is None: raise TclError('CLIPBOARD selection doesn\'t exist')
+        return CLIP['texto']
     def winfo_ismapped(self): return self.mapped
     def winfo_exists(self): return not self.dead
     def winfo_reqwidth(self): return int(self._cfg.get("width") or 100)
@@ -272,6 +280,7 @@ mb.showerror = lambda *a, **k: mb.erros.append(a)
 fd = types.ModuleType("tkinter.filedialog"); fd.CAMINHO = {"v": ""}
 fd.asksaveasfilename = lambda **k: fd.CAMINHO["v"]
 fd.askopenfilename = lambda **k: fd.CAMINHO.get("abrir", "")
+fd.askopenfilenames = lambda **k: fd.CAMINHO.get("varios", ())
 class Toplevel(Widget): pass
 tk.Entry = type('Entry', (), {}); tk.Toplevel = Toplevel; tk.Text = type('Text', (), {})
 tk.ttk = ttk; tk.messagebox = mb; tk.filedialog = fd
@@ -1526,9 +1535,104 @@ app.busca_contatos.entry.text = ""; app.atualizar_contatos()
 # Anonimização das solicitações NÃO mexe no caderno
 rid_c = app.db.inserir("Teste Lgpd", "1", "x"); app._definir_status([rid_c], "Atendida")
 check(app.db.obter_contato(cid)[2] == "Maria A. Souza", "contatos: atender uma solicitação não anonimiza o caderno")
+
+# --- Imagens anexadas (arquivos, colar, capturar tela)
+from PIL import Image as _PIL
+from anotacoes.interface import anexos as ui_anexos
+from anotacoes.nucleo import anexos as nucleo_anexos
+_pasta_img = tempfile.mkdtemp()
+def _arq(nome, tam=(60, 40), cor=(20, 120, 200)):
+    c = os.path.join(_pasta_img, nome); _PIL.new("RGB", tam, cor).save(c); return c
+fd_ = sys.modules["tkinter.filedialog"]
+app.mostrar_pagina("contatos"); app._mostrar_contato(cid)
+pc = app.painel_anexos_contato; pc.dead = False   # (a simulação deixou a página antiga "morta" após os testes de tema)
+check(pc.origem_id == cid and pc.total() == 0 and "0/10" in pc.lbl_titulo.cget("text"), "imagens: painel do paciente começa vazio")
+fd_.CAMINHO["varios"] = (_arq("a.png"), _arq("b.png", cor=(200, 0, 0)))
+pc.escolher_arquivos()
+check(pc.total() == 2 and app.db.contar_anexos("contato", cid) == 2, "imagens: vários arquivos de uma vez, gravados na hora")
+check(len(pc.grade.winfo_children()) == 2 and "2/10" in pc.lbl_titulo.cget("text"), "imagens: miniaturas e contador")
+falso = os.path.join(_pasta_img, "falso.png"); open(falso, "wb").write(b"nao sou imagem")
+fd_.CAMINHO["varios"] = (falso, _arq("c.png"))
+pc.escolher_arquivos()
+check(pc.total() == 3 and "não é uma imagem válida" in app.toast._rotulo.cget("text"), "imagens: arquivo inválido é recusado e os bons entram")
+# colar (Ctrl+V)
+_colar_orig = ui_anexos.at.ler_imagens
+ui_anexos.at.ler_imagens = lambda: [_PIL.new("RGB", (30, 30), (0, 200, 0))]
+check(pc._ao_colar() == "break" and pc.total() == 4, "imagens: Ctrl+V com imagem copiada anexa")
+pc._foco = sys.modules["tkinter"].Entry(); CLIP["texto"] = "texto copiado"
+check(pc._ao_colar() is None and pc.total() == 4, "imagens: Ctrl+V com texto num campo cola o texto (não anexa)")
+CLIP["texto"] = None
+check(pc._ao_colar() == "break" and pc.total() == 5, "imagens: Ctrl+V em campo sem texto copiado anexa a imagem")
+pc._foco = None
+app._bloqueado = True
+check(pc._ao_colar() is None and pc.total() == 5, "imagens: Ctrl+V com o programa bloqueado é ignorado")
+app._bloqueado = False
+ui_anexos.at.ler_imagens = lambda: []
+check(pc._ao_colar() is None, "imagens: Ctrl+V sem imagem não faz nada")
+pc.colar(); check("Não há imagem" in app.toast._rotulo.cget("text"), "imagens: botão Colar sem imagem avisa")
+# captura de tela (simulada: tela fotografada + seleção de área)
+ui_anexos.at.capturar_tela = lambda: _PIL.new("RGB", (200, 100), (5, 5, 5))
+_sel_orig = ui_anexos.SeletorDeArea
+ui_anexos.SeletorDeArea = lambda ap, img, cb: cb(img.crop((0, 0, 50, 40)))
+pc.capturar()
+check(app.state() == "withdrawn", "imagens: a janela some antes da foto")
+app.after_calls[-1][1]()
+check(app.state() == "normal" and pc.total() == 6, "imagens: captura anexa o recorte e a janela volta")
+ui_anexos.SeletorDeArea = lambda ap, img, cb: cb(None)
+pc.capturar(); app.after_calls[-1][1]()
+check(app.state() == "normal" and pc.total() == 6, "imagens: captura cancelada não anexa e a janela volta")
+def _sem_tela(): raise RuntimeError("Não foi possível capturar a tela neste computador.")
+ui_anexos.at.capturar_tela = _sem_tela
+pc.capturar(); app.after_calls[-1][1]()
+check(app.state() == "normal" and "capturar a tela" in app.toast._rotulo.cget("text"), "imagens: falha na captura avisa e a janela volta")
+ui_anexos.SeletorDeArea = _sel_orig; ui_anexos.at.ler_imagens = _colar_orig
+# limite de 10 e remoção
+ui_anexos.at.ler_imagens = lambda: [_PIL.new("RGB", (9, 9))] * 6
+pc.colar()
+check(pc.total() == nucleo_anexos.MAX_ANEXOS and "Limite" in app.toast._rotulo.cget("text"), "imagens: limite de 10 por item")
+ui_anexos.at.ler_imagens = _colar_orig
+pc._remover(pc.itens[0])
+check(pc.total() == 9 and app.db.contar_anexos("contato", cid) == 9, "imagens: remover apaga do banco")
+# visualizador
+pc.ver(pc.itens[0]); visual = app.kids[-1]
+check(type(visual).__name__ == "VisualizadorImagem", "imagens: clicar na miniatura abre a imagem ampliada")
+fd_.CAMINHO["v"] = os.path.join(_pasta_img, "copia.png"); visual.salvar_copia()
+check(os.path.getsize(fd_.CAMINHO["v"]) > 0, "imagens: salvar cópia grava o arquivo")
+visual.destroy()
+# sem paciente: avisa
+pc.carregar(None); pc.escolher_arquivos()
+check("Escolha um paciente" in app.toast._rotulo.cget("text"), "imagens: sem paciente escolhido avisa")
+pc.carregar(cid, forcar=True)
+check(pc.total() == 9, "imagens: reabrir o paciente mostra as imagens gravadas")
+# formulário de nova solicitação: gravado só ao salvar
+app.mostrar_pagina("novo"); app.limpar_formulario()
+pf = app.painel_anexos
+check(pf.total() == 0 and "LGPD" in pf.lbl_aviso.cget("text"), "imagens: formulário avisa que são apagadas ao atender")
+fd_.CAMINHO["varios"] = (_arq("f1.png"), _arq("f2.png"))
+pf.escolher_arquivos()
+check(pf.total() == 2, "imagens: formulário recebe várias imagens")
+estado = app._capturar_estado(); check(len(estado["anexos"]) == 2, "imagens: trocar o tema não perde as imagens")
+app.salvar_registro()
+novo_id = app.db._consultar("SELECT MAX(id) FROM solicitacoes")[0][0]
+check(app.db.contar_anexos("solicitacao", novo_id) == 2 and pf.total() == 0, "imagens: só imagem (sem texto) já salva o registro com os anexos")
+# edição: aplica ao salvar; cancelar descarta
+app.editar_registro(novo_id); dlg = app.kids[-1]
+pe = achar(dlg, "PainelAnexos")[0]
+check(pe.total() == 2, "imagens: edição mostra as imagens do registro")
+pe._remover(pe.itens[0]); check(app.db.contar_anexos("solicitacao", novo_id) == 2, "imagens: remover na edição só vale ao salvar")
+ui_anexos.at.ler_imagens = lambda: [_PIL.new("RGB", (12, 12), (1, 1, 1))]
+pe.colar(); ui_anexos.at.ler_imagens = _colar_orig
+next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
+check(app.db.contar_anexos("solicitacao", novo_id) == 2, "imagens: salvar a edição aplica remoção e adição")
+# atender apaga as imagens (LGPD)
+app._definir_status([novo_id], "Atendida")
+check(app.db.contar_anexos("solicitacao", novo_id) == 0, "imagens: atender apaga as imagens da solicitação")
+check(app.db.contar_anexos("contato", cid) == 9, "imagens: o caderno de contatos não é anonimizado")
+
 RESP["v"] = True
 app._contato_atual = cid; app.excluir_contato_selecionado()
 check(app.db.listar_contatos() == [] and app.db.listar_interacoes(cid) == [], "contatos: excluir paciente apaga também o histórico")
+check(app.db.contar_anexos("contato", cid) == 0, "imagens: excluir paciente apaga as imagens dele")
 app.mostrar_pagina("novo")
 
 print(f"\n{ok} verificações passaram.")

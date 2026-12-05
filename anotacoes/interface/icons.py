@@ -96,6 +96,20 @@ def _phone(d, c):
     _linha(d, [(27, 48), (37, 48)], c, 4.5)
 
 
+def _image(d, c):
+    d.rounded_rectangle(_caixa(8, 11, 56, 53), radius=_s(7), outline=c, width=_s(5))
+    d.ellipse(_caixa(36, 17, 46, 27), fill=c)
+    _linha(d, [(12, 47), (26, 31), (36, 41), (42, 35), (52, 46)], c, 4.5)
+
+
+def _crop(d, c):
+    """Cantos de seleção (captura de tela)."""
+    for sx, sy, ex, ey in ((1, 1, 1, 1), (-1, 1, 1, 1), (1, -1, 1, 1), (-1, -1, 1, 1)):
+        x = 10 if sx > 0 else 54
+        y = 10 if sy > 0 else 54
+        _linha(d, [(x, y + 16 * sy), (x, y), (x + 16 * sx, y)], c, 5.5)
+
+
 def _warning(d, c):
     _linha(d, [(32, 9), (57, 53), (7, 53), (32, 9)], c, 5)
     _linha(d, [(32, 25), (32, 38)], c, 5)
@@ -229,6 +243,8 @@ _DESENHOS = {
     "clipboard": _clipboard,
     "warning": _warning,
     "phone": _phone,
+    "image": _image,
+    "crop": _crop,
     "check_circle": _check_circle,
 }
 
