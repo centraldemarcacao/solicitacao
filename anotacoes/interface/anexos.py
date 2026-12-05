@@ -91,8 +91,6 @@ class PainelAnexos(ctk.CTkFrame):
 
     def _atualizar_titulo(self) -> None:
         extra = "  •  miniaturas ocultas (janela baixa)" if self._resumido and self.itens else ""
-        if not self.itens:
-            extra = "  •  Ctrl+V cola"
         self.lbl_titulo.configure(text=f"Imagens ({len(self.itens)}/{na.MAX_ANEXOS}){extra}")
 
     def _avisar(self, texto: str, tipo: str = "aviso") -> None:
