@@ -138,7 +138,17 @@ def main() -> int:
     assert len(app.tabela_historico.tree.get_children()) == 1, "histórico não apareceu"
     dlg = contatos_gui.DialogoContato(app, app.db.obter_contato(cid), app._salvar_contato)
     processar(app)
-    dlg.destroy()
+    from PIL import Image as _I
+    dlg.painel_anexos.adicionar([_I.new("RGB", (30, 30)), _I.new("RGB", (30, 30))])
+    processar(app)
+    assert dlg.painel_anexos.total() == 2 and app.db.contar_anexos("contato", cid) == 0
+    dlg._salvar()
+    processar(app)
+    assert app.db.contar_anexos("contato", cid) == 2, "imagens do diálogo não foram gravadas ao salvar"
+    novo_dlg = contatos_gui.DialogoContato(app, None, app._salvar_contato)
+    processar(app)
+    assert novo_dlg.winfo_height() > 0 and novo_dlg.painel_anexos.winfo_exists()
+    novo_dlg.destroy()
     dlg = contatos_gui.DialogoInteracao(app, "Ligação", None, app._salvar_interacao, None)
     processar(app)
     dlg.destroy()

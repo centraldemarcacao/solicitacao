@@ -1644,6 +1644,30 @@ ui_anexos.at.ler_imagens = lambda: [_PIL.new("RGB", (12, 12), (1, 1, 1))]
 pe.colar(); ui_anexos.at.ler_imagens = _colar_orig
 next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
 check(app.db.contar_anexos("solicitacao", novo_id) == 2, "imagens: salvar a edição aplica remoção e adição")
+# imagens no diálogo "Novo paciente" / "Editar paciente" (gravadas ao salvar)
+app.mostrar_pagina("contatos"); app.novo_contato(); dn = app.kids[-1]
+check(type(dn).__name__ == "DialogoContato" and achar(dn, "PainelAnexos"), "imagens: 'Novo paciente' tem o campo de imagens")
+pn = achar(dn, "PainelAnexos")[0]
+fd_.CAMINHO["varios"] = (_arq("p1.png"), _arq("p2.png"))
+pn.escolher_arquivos()
+check(pn.total() == 2, "imagens: novo paciente recebe várias imagens antes de salvar")
+dn.ent_nome.insert(0, "Paciente Com Imagens")
+dn._salvar()
+novo_pac = [c for c in app.db.listar_contatos() if c[1] == "Paciente Com Imagens"][0][0]
+check(app.db.contar_anexos("contato", novo_pac) == 2, "imagens: ao salvar o novo paciente as imagens são gravadas")
+check(app.painel_anexos_contato.origem_id == novo_pac and app.painel_anexos_contato.total() == 2, "imagens: painel do paciente mostra as imagens recém-salvas")
+app.novo_contato(); dc = app.kids[-1]; dc.ent_nome.insert(0, "Cancelado")
+achar(dc, "PainelAnexos")[0].adicionar([_PIL.new("RGB", (9, 9))])
+dc.destroy()
+check(not [c for c in app.db.listar_contatos() if c[1] == "Cancelado"], "imagens: cancelar o diálogo não grava paciente nem imagens")
+app._contato_atual = novo_pac; app.editar_contato(); de = app.kids[-1]
+pe2 = achar(de, "PainelAnexos")[0]
+check(pe2.total() == 2, "imagens: editar paciente mostra as imagens dele")
+pe2._remover(pe2.itens[0]); pe2.adicionar([_PIL.new("RGB", (11, 11))])
+check(app.db.contar_anexos("contato", novo_pac) == 2, "imagens: alterações na edição só valem ao salvar")
+de._salvar()
+check(app.db.contar_anexos("contato", novo_pac) == 2 and app.painel_anexos_contato.total() == 2, "imagens: salvar a edição aplica remoção e adição")
+app.db.excluir_contato(novo_pac); app._contato_atual = None
 # detalhes: imagens visíveis sem precisar editar (somente leitura)
 app.ver_detalhes(novo_id); det = app.kids[-1]
 gal = achar(det, "GaleriaImagens")
