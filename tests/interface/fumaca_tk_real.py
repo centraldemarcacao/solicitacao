@@ -130,7 +130,9 @@ def main() -> int:
     # --- imagens anexadas: painel, miniaturas, visualizador e seletor de área (Tk real) ---
     from PIL import Image
     from anotacoes.interface import anexos as anexos_gui
-    app._mostrar_contato(cid)
+    cid = app.db.criar_contato("Paciente Imagens", "", "85999990000")
+    app.atualizar_contatos(selecionar=cid)
+    processar(app)
     painel = app.painel_anexos_contato
     assert painel.origem_id == cid, "painel sem paciente"
     painel.adicionar([Image.new("RGB", (300, 200), (10, 120, 200)),
@@ -153,6 +155,9 @@ def main() -> int:
     assert resultado[-1] is None
     painel._remover(painel.itens[0])
     assert app.db.contar_anexos("contato", cid) == 1
+    app.db.excluir_contato(cid)
+    assert app.db.contar_anexos("contato", cid) == 0
+    app.atualizar_contatos()
     app.mostrar_pagina("novo")
     app.painel_anexos.adicionar([Image.new("RGB", (20, 20))])
     processar(app)
