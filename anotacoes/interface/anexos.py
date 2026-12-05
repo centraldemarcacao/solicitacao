@@ -239,6 +239,12 @@ class PainelAnexos(ctk.CTkFrame):
         escondidas = []
         for j in dict.fromkeys((self.app, janela)):
             try:
+                # Uma janela modal (grab) escondida continuaria "dona" do mouse e do teclado: o
+                # seletor de área não receberia cliques nem Esc. Solta o grab antes de esconder.
+                j.grab_release()
+            except Exception:
+                pass
+            try:
                 if str(j.state()) != "withdrawn":
                     j.withdraw()
                     escondidas.append(j)
@@ -252,12 +258,18 @@ class PainelAnexos(ctk.CTkFrame):
                     j.deiconify()
                 except Exception:
                     log.debug("Não foi possível reexibir a janela", exc_info=True)
+            def devolver_foco():
+                try:
+                    janela.lift()
+                    janela.focus_force()
+                    if janela is not self.app:
+                        janela.grab_set()           # volta a ser modal (já visível de novo)
+                except Exception:
+                    log.debug("Foco após a captura", exc_info=True)
             try:
-                if janela is not self.app:
-                    janela.grab_set()
-                janela.focus_force()
+                self.app.after(200, devolver_foco)
             except Exception:
-                log.debug("Foco após a captura", exc_info=True)
+                devolver_foco()
 
         def concluir(recorte):
             retomar()
@@ -267,16 +279,17 @@ class PainelAnexos(ctk.CTkFrame):
         def fotografar():
             try:
                 tela = at.capturar_tela()
-            except RuntimeError as exc:
+            except Exception as exc:
+                log.warning("Captura de tela falhou", exc_info=True)
                 retomar()
                 self._avisar(str(exc), "erro")
                 return
             try:
                 SeletorDeArea(self.app, tela, concluir)
-            except Exception:
+            except Exception as exc:
                 log.warning("Seletor de área falhou", exc_info=True)
                 retomar()
-                self._avisar("Não foi possível abrir a captura de tela.", "erro")
+                self._avisar(f"Não foi possível abrir a captura de tela: {exc}", "erro")
 
         # pequena espera para a janela sumir da tela antes da foto
         self.app.after(450, fotografar)
@@ -474,8 +487,29 @@ class SeletorDeArea(tk.Toplevel):
         for alvo in (self, self.canvas):
             alvo.bind("<Escape>", lambda _e: self._cancelar())
             alvo.bind("<Return>", lambda _e: self._concluir(None))
+        self.update_idletasks()
+        self.lift()
         self.focus_force()
         self.canvas.focus_set()
+        try:
+            self.grab_set()                 # o mouse e o teclado são só desta janela
+        except tk.TclError:
+            self.after(150, self._tentar_grab)
+        self._timer = self.after(90_000, self._cancelar)  # rede de segurança: nunca deixa a tela presa
+
+    def _soltar(self) -> None:
+        for acao in (lambda: self.after_cancel(self._timer), self.grab_release):
+            try:
+                acao()
+            except (tk.TclError, AttributeError):
+                pass
+
+    def _tentar_grab(self) -> None:
+        try:
+            self.grab_set()
+            self.focus_force()
+        except tk.TclError:
+            log.debug("grab do seletor indisponível", exc_info=True)
 
     def _apertou(self, e) -> None:
         self._ini = (e.x, e.y)
@@ -501,6 +535,7 @@ class SeletorDeArea(tk.Toplevel):
         if self._feito:
             return
         self._feito = True
+        self._soltar()
         recorte = self._imagem
         if caixa is not None:
             x0, y0, x1, y1 = caixa
@@ -513,5 +548,6 @@ class SeletorDeArea(tk.Toplevel):
         if self._feito:
             return
         self._feito = True
+        self._soltar()
         self.destroy()
         self._ao_concluir(None)

@@ -208,6 +208,31 @@ def main() -> int:
     det.destroy()
     app.db.excluir(sid)
     app.db.apagar_definitivamente([sid])
+    # captura de tela a partir de um diálogo MODAL (grab): o seletor precisa receber o mouse/teclado
+    from anotacoes.nucleo import area_transferencia as _at
+    _tela_orig = _at.capturar_tela
+    _at.capturar_tela = lambda: Image.new("RGB", (300, 200), (9, 9, 9))
+    try:
+        dlg = contatos_gui.DialogoContato(app, None, app._salvar_contato)
+        processar(app)
+        dlg.painel_anexos.capturar()
+        for _ in range(40):                      # espera os 450 ms antes da foto
+            processar(app)
+            achados = [w for w in app.winfo_children() if isinstance(w, anexos_gui.SeletorDeArea)]
+            if achados:
+                break
+            app.after(50)
+        assert achados, "o seletor de área não abriu a partir do diálogo modal"
+        sel = achados[0]
+        assert app.grab_current() == sel, "o seletor não ficou com o mouse/teclado (grab)"
+        sel._concluir((5, 5, 100, 80))
+        for _ in range(10):
+            processar(app)
+        assert dlg.painel_anexos.total() == 1, "o recorte não foi anexado"
+        assert str(dlg.state()) == "normal", "o diálogo não voltou depois da captura"
+        dlg.destroy()
+    finally:
+        _at.capturar_tela = _tela_orig
     app.mostrar_pagina("contatos")
     passo("imagens: painel, visualizador e seletor de área")
     app.mostrar_pagina("novo")

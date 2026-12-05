@@ -40,4 +40,4 @@ def capturar_tela():
         from PIL import ImageGrab
         return ImageGrab.grab().convert("RGB")
     except Exception as exc:
-        raise RuntimeError("Não foi possível capturar a tela neste computador.") from exc
+        raise RuntimeError(f"Não foi possível capturar a tela neste computador: {exc}") from exc
