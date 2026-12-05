@@ -367,6 +367,7 @@ for _rid in _extras:
 app.db.apagar_definitivamente(_extras)
 app.mostrar_pagina("novo")
 from anotacoes.interface import janela as _jan
+from PIL import Image as _PIL
 registrado = []
 app.minsize = lambda w, h: registrado.append((w, h))
 app.paginas["novo"].winfo_reqheight = lambda: 1000
@@ -377,6 +378,25 @@ check(registrado and registrado[-1][1] >= 1000 / app._get_window_scaling() - 1,
 app.paginas["novo"].winfo_reqheight = lambda: 100
 app._garantir_altura_do_formulario()
 check(registrado[-1][1] == _jan.MINIMO_ALTURA, "formulário baixo: mantém o mínimo padrão")
+
+# Imagens no formulário não podem espremer a descrição: altura remedida a cada mudança
+_pf = app.painel_anexos
+_req = {"h": 700}
+app.paginas["novo"].winfo_reqheight = lambda: _req["h"] + (60 if _pf.itens and not _pf._resumido else 0)
+app.winfo_screenheight = lambda: 2000
+registrado.clear()
+_pf.adicionar([_PIL.new("RGB", (30, 30))])
+check(registrado and registrado[-1][1] >= (760 / app._get_window_scaling()) - 1 and not _pf._resumido,
+      "imagens: ao anexar, a altura mínima da janela sobe para manter a descrição visível")
+app.winfo_screenheight = lambda: 740                     # tela baixa: não cabe nem na tela inteira
+_pf.adicionar([_PIL.new("RGB", (30, 30))])
+check(_pf._resumido and "ocultas" in _pf.lbl_titulo.cget("text") and not _pf.grade.mapped,
+      "imagens: em tela muito baixa as miniaturas são recolhidas (a descrição vem primeiro)")
+_pf._remover(_pf.itens[0]); _pf._remover(_pf.itens[0])
+check(not _pf._resumido and _pf.total() == 0, "imagens: sem imagens o painel volta ao normal")
+app.winfo_screenheight = lambda: 2000
+app.paginas["novo"].winfo_reqheight = lambda: 100
+app.limpar_formulario()
 
 # Mais registros e navegação
 for n, c, d in (("José Souza", "9999-0000", "Troca de leito"), ("Ana Lima", "ana@x.com", "Dúvida sobre visita")):

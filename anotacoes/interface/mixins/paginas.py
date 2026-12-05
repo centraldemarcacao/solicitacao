@@ -132,6 +132,21 @@ class PaginasExtrasMixin:
                    "paciente (LGPD)." if self.db.anonimizar else ""))
         painel_anexos.pack(side="bottom", fill="x", pady=(8, 0))
         painel_anexos.carregar(reg["id"])
+        corpo_txt = {}
+
+        def _manter_descricao_visivel():
+            """Janela baixa: se as miniaturas deixarem a descrição pequena demais, recolhe-as."""
+            caixa = corpo_txt.get("txt")
+            if caixa is None:
+                return
+            painel_anexos.resumir(False)
+            try:
+                janela.update_idletasks()
+                if caixa.winfo_height() < 90:
+                    painel_anexos.resumir(True)
+            except Exception:
+                pass
+        painel_anexos.ao_mudar = _manter_descricao_visivel
         err_desc = self._rotulo_erro(corpo, lado="bottom")
         txt_desc = ctk.CTkTextbox(
             corpo, height=110, font=fonte(15), wrap="word",
@@ -140,6 +155,7 @@ class PaginasExtrasMixin:
         )
         txt_desc.pack(fill="both", expand=True, pady=(6, 0))
         txt_desc.insert("1.0", reg["descricao"])
+        corpo_txt["txt"] = txt_desc
 
         campos = {
             "contato": (ent_contato, err_contato),

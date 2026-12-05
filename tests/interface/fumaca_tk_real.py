@@ -83,6 +83,25 @@ def main() -> int:
     assert app.txt_desc.winfo_ismapped()
     passo("Novo registro: descrição visível na menor janela")
 
+    # com 1 e com 10 imagens anexadas a descrição continua visível (a janela cresce ou as miniaturas recolhem)
+    from PIL import Image as _Img
+    app.painel_anexos.adicionar([_Img.new("RGB", (40, 40))])
+    processar(app)
+    mw, mh = app.wm_minsize()
+    app.geometry(f"{mw}x{mh}")
+    processar(app)
+    assert app.txt_desc.winfo_height() >= 60, f"descrição sumiu com 1 imagem ({app.txt_desc.winfo_height()} px)"
+    app.painel_anexos.adicionar([_Img.new("RGB", (40, 40))] * 9)
+    processar(app)
+    mw, mh = app.wm_minsize()
+    app.geometry(f"{mw}x{mh}")
+    processar(app)
+    assert app.painel_anexos.total() == 10
+    assert app.txt_desc.winfo_height() >= 60, f"descrição sumiu com 10 imagens ({app.txt_desc.winfo_height()} px)"
+    app.painel_anexos.limpar()
+    processar(app)
+    passo("Novo registro: descrição visível com imagens anexadas")
+
     # Modelos: balões compactos que se reorganizam conforme a largura
     fluxo = app._fluxo_modelos
     chips = fluxo._itens

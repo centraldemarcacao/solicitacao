@@ -675,7 +675,18 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         else:
             self.ent_contato.focus_set()
 
-    def _garantir_altura_do_formulario(self) -> None:
+    def _ajustar_formulario_a_anexos(self) -> None:
+        """Imagens anexadas aumentam o formulário: remede a altura e, se nem com a janela do tamanho
+        da tela couber a caixa da descrição, esconde as miniaturas (a descrição vem sempre primeiro)."""
+        painel = getattr(self, "painel_anexos", None)
+        if painel is None:
+            return
+        painel.resumir(False)
+        if self._garantir_altura_do_formulario():
+            painel.resumir(True)
+            self._garantir_altura_do_formulario()
+
+    def _garantir_altura_do_formulario(self) -> bool:
         """A janela não pode ficar mais baixa do que o necessário para mostrar TODO o
         formulário (incluindo a caixa da descrição). Mede a altura pedida pela página (qualquer fonte,
         escala ou DPI) e sobe o tamanho mínimo da janela se preciso."""
@@ -686,8 +697,10 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             limite_tela = int(self.winfo_screenheight() / escala)
             minimo = min(max(MINIMO_ALTURA, necessaria), max(MINIMO_ALTURA, limite_tela))
             self.minsize(MINIMO_LARGURA, minimo)
+            return necessaria > max(MINIMO_ALTURA, limite_tela)    # não cabe nem na tela inteira
         except Exception:
             log.debug("Não foi possível medir a altura do formulário", exc_info=True)
+            return False
 
     @staticmethod
     def _card(pai) -> ctk.CTkFrame:
@@ -805,7 +818,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self._registrar_campo(self.ent_retorno, self.err_retorno)
         self._ligar_mascara_data(self.ent_retorno)
         self.painel_anexos = PainelAnexos(
-            f, self, ORIGEM_SOLICITACAO,
+            f, self, ORIGEM_SOLICITACAO, ao_mudar=self._ajustar_formulario_a_anexos,
             aviso=("Ao marcar como atendida, as imagens são apagadas junto com os dados do "
                    "paciente (LGPD)." if self.db.anonimizar else ""))
         self.painel_anexos.pack(side="bottom", fill="x", pady=(8, 0))
