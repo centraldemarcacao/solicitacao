@@ -37,7 +37,7 @@ class PainelAnexos(ctk.CTkFrame):
     """Cabeçalho com os três botões + grade de miniaturas (clique abre; × remove)."""
 
     def __init__(self, pai, app, origem: str, origem_id: Optional[int] = None,
-                 imediato: bool = False, aviso: str = "", ao_mudar=None):
+                 imediato: bool = False, aviso: str = "", ao_mudar=None, colunas: int = COLUNAS):
         super().__init__(pai, fg_color="transparent")
         self.app = app
         self.origem = origem
@@ -46,6 +46,7 @@ class PainelAnexos(ctk.CTkFrame):
         self.itens: list = []           # dict: id (None = ainda não gravada), imagem, thumb
         self._removidos: list = []      # ids a apagar ao aplicar (modo em espera)
         self._ocupado = False
+        self.colunas = colunas
         self._resumido = False          # janela baixa: esconde as miniaturas, mantém os botões
         self.ao_mudar = ao_mudar        # chamado depois que a lista muda (o pai reajusta a altura)
 
@@ -348,7 +349,7 @@ class PainelAnexos(ctk.CTkFrame):
         for i, item in enumerate(self.itens):
             celula = ctk.CTkFrame(self.grade, fg_color=T.SUPERFICIE, corner_radius=8,
                                   border_width=1, border_color=T.BORDA)
-            celula.grid(row=i // COLUNAS, column=i % COLUNAS, padx=(0, 6), pady=(0, 6), sticky="n")
+            celula.grid(row=i // self.colunas, column=i % self.colunas, padx=(0, 6), pady=(0, 6), sticky="n")
             ctk.CTkButton(
                 celula, text="" if item["thumb"] else "Img", image=item["thumb"],
                 width=LADO_MINIATURA, height=LADO_MINIATURA, corner_radius=6,

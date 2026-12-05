@@ -254,8 +254,9 @@ class ContatosMixin:
         if dados:
             DialogoContato(self, dados, self._salvar_contato)
 
-    def _salvar_contato(self, contato_id, nome, cpf, telefone, observacao):
-        """Grava (novo ou edição). Devolve None se deu certo, ou a mensagem de erro."""
+    def _salvar_contato(self, contato_id, nome, cpf, telefone, observacao, anexos=None):
+        """Grava (novo ou edição). Devolve None se deu certo, ou a mensagem de erro.
+        `anexos`: painel de imagens do diálogo (gravadas junto, só se o paciente foi salvo)."""
         try:
             if contato_id is None:
                 novo = self.db.criar_contato(nome, cpf, telefone, observacao)
@@ -267,9 +268,15 @@ class ContatosMixin:
         except Exception as exc:
             log.warning("Falha ao salvar o paciente", exc_info=True)
             return f"Não foi possível salvar: {exc}"
+        problemas = anexos.aplicar(novo) if anexos is not None else []
+        self.painel_anexos_contato.origem_id = None     # força recarregar as imagens do paciente
         self.busca_contatos.entry.delete(0, "end")
         self.atualizar_contatos(selecionar=novo)
-        self.toast.mostrar("Paciente salvo.", "sucesso")
+        if problemas:
+            self.toast.mostrar("Paciente salvo, mas nem todas as imagens foram gravadas: "
+                               + problemas[0], "aviso", 6000)
+        else:
+            self.toast.mostrar("Paciente salvo.", "sucesso")
         return None
 
     def excluir_contato_selecionado(self) -> None:
@@ -371,7 +378,7 @@ class _JanelaBase(ctk.CTkToplevel):
 
 
 class DialogoContato(_JanelaBase):
-    """Novo paciente ou edição. `ao_salvar(id, nome, cpf, telefone, observacao)` devolve None
+    """Novo paciente ou edição. `ao_salvar(id, nome, cpf, telefone, observacao, painel_imagens)` devolve None
     (deu certo: a janela fecha) ou o texto do erro."""
 
     def __init__(self, app, dados, ao_salvar) -> None:
@@ -379,7 +386,7 @@ class DialogoContato(_JanelaBase):
         self._app, self._dados, self._ao_salvar = app, dados, ao_salvar
         self.title("Editar paciente" if dados else "Novo paciente")
         self.resizable(False, False)
-        centralizar(self, app, 500, 560)
+        centralizar(self, app, 500, 690)
         tornar_modal(self, app)
         ctk.CTkFrame(self, fg_color=T.TEAL, height=6, corner_radius=0).pack(fill="x")
         corpo = ctk.CTkFrame(self, fg_color="transparent")
@@ -394,6 +401,12 @@ class DialogoContato(_JanelaBase):
         self.ent_tel = self._entrada(corpo, "(85) 99999-0000")
         self._rotulo(corpo, "Observação")
         self.txt_obs = self._caixa(corpo, 90)
+        self._rotulo(corpo, "Imagens")
+        # em espera: só são gravadas ao clicar em Salvar (Cancelar descarta)
+        self.painel_anexos = PainelAnexos(corpo, app, na.ORIGEM_CONTATO, colunas=7)
+        self.painel_anexos.pack(fill="x", pady=(4, 0))
+        if dados:
+            self.painel_anexos.carregar(dados[0])
         if dados:
             self.ent_nome.insert(0, dados[2])
             self.ent_cpf.insert(0, dados[3])
@@ -414,7 +427,7 @@ class DialogoContato(_JanelaBase):
     def _salvar(self) -> None:
         erro = self._ao_salvar(
             self._dados[0] if self._dados else None, self.ent_nome.get(), self.ent_cpf.get(),
-            self.ent_tel.get(), self.txt_obs.get("1.0", "end"))
+            self.ent_tel.get(), self.txt_obs.get("1.0", "end"), self.painel_anexos)
         if erro:
             self.lbl_erro.configure(text=erro)
         else:
