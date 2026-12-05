@@ -28,8 +28,8 @@ from anotacoes.nucleo import area_transferencia as at
 
 log = logging.getLogger(__name__)
 
-LADO_MINIATURA = 84
-COLUNAS = 6
+LADO_MINIATURA = 48          # miniaturas pequenas: o painel não pode tomar o lugar da descrição
+COLUNAS = 9
 TIPOS_ARQUIVO = [("Imagens", " ".join(f"*{e}" for e in na.EXTENSOES)), ("Todos os arquivos", "*.*")]
 
 
@@ -37,7 +37,7 @@ class PainelAnexos(ctk.CTkFrame):
     """Cabeçalho com os três botões + grade de miniaturas (clique abre; × remove)."""
 
     def __init__(self, pai, app, origem: str, origem_id: Optional[int] = None,
-                 imediato: bool = False, aviso: str = ""):
+                 imediato: bool = False, aviso: str = "", ao_mudar=None):
         super().__init__(pai, fg_color="transparent")
         self.app = app
         self.origem = origem
@@ -46,6 +46,8 @@ class PainelAnexos(ctk.CTkFrame):
         self.itens: list = []           # dict: id (None = ainda não gravada), imagem, thumb
         self._removidos: list = []      # ids a apagar ao aplicar (modo em espera)
         self._ocupado = False
+        self._resumido = False          # janela baixa: esconde as miniaturas, mantém os botões
+        self.ao_mudar = ao_mudar        # chamado depois que a lista muda (o pai reajusta a altura)
 
         topo = ctk.CTkFrame(self, fg_color="transparent")
         topo.pack(fill="x")
@@ -88,7 +90,8 @@ class PainelAnexos(ctk.CTkFrame):
         return len(self.itens)
 
     def _atualizar_titulo(self) -> None:
-        self.lbl_titulo.configure(text=f"Imagens ({len(self.itens)}/{na.MAX_ANEXOS})")
+        extra = "  •  miniaturas ocultas (janela baixa)" if self._resumido and self.itens else ""
+        self.lbl_titulo.configure(text=f"Imagens ({len(self.itens)}/{na.MAX_ANEXOS}){extra}")
 
     def _avisar(self, texto: str, tipo: str = "aviso") -> None:
         try:
@@ -317,13 +320,27 @@ class PainelAnexos(ctk.CTkFrame):
     # ------------------------------------------------------------------
     # Desenho
     # ------------------------------------------------------------------
-    def _desenhar(self) -> None:
+    def resumir(self, resumido: bool) -> None:
+        """Esconde (ou mostra) as miniaturas; os botões e o contador continuam."""
+        if resumido != self._resumido:
+            self._resumido = resumido
+            self._desenhar(notificar=False)
+
+    def _desenhar(self, notificar: bool = True) -> None:
         self._atualizar_titulo()
         for filho in list(self.grade.winfo_children()):
             filho.destroy()
-        if not self.itens:
+        if not self.itens or self._resumido:
             self.grade.pack_forget()
-            return
+        else:
+            self._desenhar_grade()
+        if notificar and self.ao_mudar:
+            try:
+                self.ao_mudar()
+            except Exception:
+                log.debug("Reajuste de altura falhou", exc_info=True)
+
+    def _desenhar_grade(self) -> None:
         if self.lbl_aviso.winfo_ismapped():
             self.grade.pack(fill="x", pady=(6, 0), before=self.lbl_aviso)
         else:
@@ -331,22 +348,19 @@ class PainelAnexos(ctk.CTkFrame):
         for i, item in enumerate(self.itens):
             celula = ctk.CTkFrame(self.grade, fg_color=T.SUPERFICIE, corner_radius=8,
                                   border_width=1, border_color=T.BORDA)
-            celula.grid(row=i // COLUNAS, column=i % COLUNAS, padx=(0, 8), pady=(0, 8), sticky="n")
+            celula.grid(row=i // COLUNAS, column=i % COLUNAS, padx=(0, 6), pady=(0, 6), sticky="n")
             ctk.CTkButton(
-                celula, text="" if item["thumb"] else "Imagem", image=item["thumb"],
+                celula, text="" if item["thumb"] else "Img", image=item["thumb"],
                 width=LADO_MINIATURA, height=LADO_MINIATURA, corner_radius=6,
                 fg_color="transparent", hover_color=T.TEAL_CLARO, text_color=T.TEXTO,
                 command=lambda it=item: self.ver(it),
-            ).pack(padx=4, pady=(4, 0))
-            base = ctk.CTkFrame(celula, fg_color="transparent")
-            base.pack(fill="x", padx=4, pady=(0, 4))
-            ctk.CTkLabel(base, text=na.formatar_tamanho(item["imagem"].tamanho),
-                         font=fonte(11), text_color=T.TEXTO_SUAVE).pack(side="left")
+            ).pack(padx=3, pady=3)
+            # "×" por cima do canto da miniatura: não aumenta a altura do painel
             ctk.CTkButton(
-                base, text="×", width=26, height=22, corner_radius=6, font=fonte(14, "bold"),
-                fg_color=T.VERMELHO_CLARO, hover_color=T.VERMELHO, text_color=T.VERMELHO,
+                celula, text="×", width=18, height=18, corner_radius=9, font=fonte(12, "bold"),
+                fg_color=T.VERMELHO, hover_color=T.VERMELHO, text_color=T.SOBRE_COR,
                 command=lambda it=item: self._remover(it),
-            ).pack(side="right")
+            ).place(relx=1.0, x=-2, y=2, anchor="ne")
 
     def ver(self, item: dict) -> None:
         VisualizadorImagem(self.app, item["imagem"].nome, item["imagem"].dados)
