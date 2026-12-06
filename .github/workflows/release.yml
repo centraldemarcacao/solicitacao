@@ -115,6 +115,16 @@ jobs:
           Stop-Process -Id $p.Id -Force
           Write-Host "O executável abriu e permaneceu em execução."
 
+      # Confere, sem janela, se o pacote tem tudo o que as telas usam (captura de tela, criptografia,
+      # certificados, banco com imagens). Um módulo faltando só apareceria na mão do usuário.
+      - name: Autoteste do executável (módulos e banco)
+        run: |
+          Remove-Item "$env:TEMP\anotacoes_autoteste.txt" -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath "dist\Anotacoes.exe" -ArgumentList "--autoteste" -PassThru -Wait
+          if (Test-Path "$env:TEMP\anotacoes_autoteste.txt") { Get-Content "$env:TEMP\anotacoes_autoteste.txt" }
+          else { throw "O autoteste não gerou relatório." }
+          if ($p.ExitCode -ne 0) { throw "Autoteste do executável falhou (código $($p.ExitCode))." }
+
       # Instalador (atalhos na Área de Trabalho e no Menu Iniciar, desinstalador). Usa o Inno Setup
       # do próprio runner; se não houver, tenta instalar. Não bloqueia a entrega do .exe solto.
       - name: Gerar o instalador (Inno Setup)
