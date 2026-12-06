@@ -28,6 +28,10 @@ def main(argv=None) -> None:
     _identificar_aplicativo()
     argv = sys.argv[1:] if argv is None else argv
 
+    if "--autoteste" in argv:                  # CI/TI: confere os módulos do .exe, sem janela
+        from anotacoes.nucleo import autoteste
+        sys.exit(autoteste.main())
+
     if "--verificar-conexao" in argv:          # para a TI / Agendador de Tarefas: sem janela
         sys.exit(verificar_conexao())
 

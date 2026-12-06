@@ -17,7 +17,7 @@ main.py ──► anotacoes/app.py ──► interface/janela.py (App)
 
 | Pasta | Responsabilidade | Depende de |
 |-------|------------------|------------|
-| `anotacoes/nucleo/` | Banco SQLite (`database.py`), anonimização LGPD (`lgpd.py`), configuração da TI (`configuracao.py`), certificados e diagnóstico, validações e formatação (`util.py`), preferências, exportação CSV/HTML, identidade (nome/logo). **Sem interface.** | biblioteca padrão, Pillow, `theme.py` |
+| `anotacoes/nucleo/` | Banco SQLite (`database.py`), anonimização LGPD (`lgpd.py`), caderno de contatos ativos (`contatos.py`), imagens anexadas (`anexos.py`) e leitura da área de transferência/captura de tela (`area_transferencia.py`), configuração da TI (`configuracao.py`), certificados e diagnóstico, validações e formatação (`util.py`), preferências, exportação CSV/HTML, identidade (nome/logo). **Sem interface.** | biblioteca padrão, Pillow, `theme.py` |
 | `anotacoes/atualizacao/` | Verificação, download, conferência SHA-256 e troca do `.exe` (`updater.py`). **Sem interface.** | biblioteca padrão |
 | `anotacoes/interface/` | Janela principal (`janela.py`), componentes (`widgets.py`), ícones desenhados com Pillow (`icons.py`) e os *mixins* de cada área em `mixins/`. | todas as anteriores |
 | `anotacoes/theme.py` | Marca, versão, repositório de atualização e paleta clara/escura. | — |

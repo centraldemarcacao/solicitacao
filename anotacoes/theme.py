@@ -70,7 +70,7 @@ globals().update(_CLARO)
 def aplicar_tema(nome: str) -> str:
     """Troca as cores do módulo para o tema 'claro' ou 'escuro'."""
     global TEMA_ATUAL
-    if nome not in TEMAS:
+    if not isinstance(nome, str) or nome not in TEMAS:   # preferência corrompida (ex.: lista)
         nome = "claro"
     globals().update(TEMAS[nome])
     TEMA_ATUAL = nome

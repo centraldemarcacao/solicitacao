@@ -4,6 +4,8 @@ Formato: versão mais recente primeiro. As versões são publicadas em **Release
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
 ## 3.5.0 — Imagens anexadas
+* Auditoria geral: preferência corrompida (tema com tipo errado) não trava mais a abertura; imagens com resolução gigante são recusadas antes de decodificar e fotos de celular grandes entram reduzidas (sem estourar a memória); não se anexa imagem a item já apagado.
+* Novo `Anotacoes.exe --autoteste` (sem janela): confere módulos, certificados e um banco com imagem. O "Publicar versão" roda esse teste no .exe e não publica se algo faltar no pacote.
 * Correção da captura de tela: o grab (modal) da janela escondida podia impedir o seletor de área de receber mouse/teclado; agora o grab é solto antes de esconder e devolvido depois, o seletor assume o mouse/teclado e se cancela sozinho após 90 s. Mensagens de erro passam a mostrar o motivo.
 * "Novo paciente" e "Editar paciente" (Contatos ativos) também têm o campo de imagens; elas são gravadas ao clicar em Salvar.
 * A janela de detalhes da solicitação mostra as imagens anexadas (clique amplia), sem precisar abrir a edição.

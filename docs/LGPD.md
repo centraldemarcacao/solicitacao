@@ -20,7 +20,7 @@ Prints e fotos podem mostrar dados do paciente. Por isso, com a anonimização l
 apaga também as imagens dela** (banco, arquivo compactado e backups da pasta de backups). Apagar a solicitação ou o paciente
 apaga as imagens. As imagens dos pacientes do caderno de contatos não são anonimizadas (mesma regra do caderno) e saem ao excluir o paciente.
 As imagens são reduzidas e regravadas sem metadados (EXIF/GPS). Evite anexar documentos completos: prefira capturar só a área necessária.
-Limites: 10 imagens por item; a captura usa o monitor principal; arrastar arquivos do Explorador para a janela não é suportado (use Adicionar ou Ctrl+V).
+Cada imagem fica em torno de 100 a 500 KB; como o banco e os backups diários (14 cópias) guardam as imagens, o tamanho da pasta de dados cresce com o uso. Limites: 10 imagens por item; a captura usa o monitor principal; arrastar arquivos do Explorador para a janela não é suportado (use Adicionar ou Ctrl+V).
 
 ## Campos opcionais e avisos ao digitar
 Nenhum campo do formulário é obrigatório (só é preciso preencher ao menos um para salvar). O contato ganha máscara de telefone

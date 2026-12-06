@@ -24,7 +24,8 @@ ORIGENS = (ORIGEM_SOLICITACAO, ORIGEM_CONTATO)
 MAX_ANEXOS = 10                     # imagens por item
 MAX_LADO = 1600                     # maior lado, em pixels, depois de reduzir
 MAX_ARQUIVO_BYTES = 25 * 1024 * 1024  # arquivo de origem (antes de reduzir)
-MAX_PIXELS = 60_000_000             # protege contra imagens "bomba" (descompressão gigante)
+MAX_PIXELS = 60_000_000             # PNG/BMP/etc. acima disso são recusadas ("bomba" de descompressão)
+MAX_PIXELS_JPEG = 300_000_000       # fotos de celular de 200 MP entram: o JPEG é lido já reduzido
 MAX_NOME = 120
 QUALIDADE_JPEG = 85
 EXTENSOES = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff")
@@ -75,8 +76,18 @@ class Imagem:
 
 def _pil():
     from PIL import Image
-    Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+    Image.MAX_IMAGE_PIXELS = MAX_PIXELS_JPEG
     return Image
+
+
+def _limitar_tamanho(img, nome: str) -> None:
+    """Recusa imagens gigantes ANTES de decodificar (evita travar/estourar a memória). JPEG grande
+    (foto de celular) é decodificado já reduzido ("draft"), então só o resultado conta."""
+    if getattr(img, "format", None) == "JPEG" and hasattr(img, "draft"):
+        img.draft("RGB", (MAX_LADO, MAX_LADO))
+    if img.width * img.height > MAX_PIXELS:
+        raise ValueError(f"“{nome_seguro(nome)}” tem resolução alta demais "
+                         f"({img.width} × {img.height} px).")
 
 
 def nome_seguro(nome: str, padrao: str = "imagem") -> str:
@@ -112,6 +123,7 @@ def preparar_imagem(origem, nome: str = "") -> Imagem:
             img = Image.open(io.BytesIO(bytes(origem)))
         else:                                   # imagem do Pillow (colar / capturar)
             img = origem
+        _limitar_tamanho(img, nome)
         img.load()
     except ValueError:
         raise
@@ -196,8 +208,11 @@ class AnexosMixin:
         """Grava a imagem. Levanta ValueError se o item já tem MAX_ANEXOS imagens."""
         from anotacoes.nucleo.database import agora
         origem, origem_id = self._validar_origem(origem, origem_id)
+        tabela = "solicitacoes" if origem == ORIGEM_SOLICITACAO else "contatos_pacientes"
         conn = self._conectar()
         try:
+            if not conn.execute(f"SELECT 1 FROM {tabela} WHERE id = ?", (origem_id,)).fetchone():
+                raise ValueError("O item não existe mais (foi excluído): a imagem não foi anexada.")
             total = conn.execute(
                 "SELECT COUNT(*) FROM anexos WHERE origem = ? AND origem_id = ?",
                 (origem, origem_id)).fetchone()[0]
