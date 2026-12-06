@@ -65,6 +65,7 @@ class TestImagensGigantes(unittest.TestCase):
         for modo in ("1", "L", "LA", "P", "CMYK", "I", "F", "I;16", "YCbCr"):
             try:
                 dados = salvar(Image.new(modo, (30, 20)), "TIFF")
+                Image.open(io.BytesIO(dados)).load()     # versões do Pillow diferem em alguns modos
             except (OSError, ValueError):
                 continue
             img = na.preparar_imagem(dados, f"{modo}.tif")
