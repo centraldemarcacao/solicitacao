@@ -142,6 +142,28 @@ def centralizar(janela, pai, largura: int, altura: int) -> None:
         janela.geometry(f"{largura}x{altura}")
 
 
+def instalar_icone_padrao(caminho: str) -> None:
+    """Toda janela filha (diálogos, visualizador de imagem...) passa a usar o MESMO ícone do aplicativo.
+    Sem isso o CustomTkinter coloca o ícone azul dele, que aparece na barra de tarefas quando a janela
+    ganha um botão próprio (ex.: ao reaparecer depois da captura de tela)."""
+    original = ctk.CTkToplevel.__init__
+    if getattr(original, "_icone_padrao", False):
+        ctk.CTkToplevel.__init__._caminho[0] = caminho
+        return
+    alvo = [caminho]
+
+    def __init__(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        try:
+            self.iconbitmap(alvo[0])     # chamar iconbitmap impede o CTk de recolocar o dele
+        except Exception:
+            log.debug("Ícone da janela filha indisponível", exc_info=True)
+
+    __init__._icone_padrao = True
+    __init__._caminho = alvo
+    ctk.CTkToplevel.__init__ = __init__
+
+
 def tornar_modal(janela, pai, foco=None) -> None:
     """Deixa a janela modal (bloqueia a principal) e fecha com Esc."""
     try:

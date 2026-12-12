@@ -236,7 +236,7 @@ class PainelAnexos(ctk.CTkFrame):
             return
         self._ocupado = True
         janela = self.winfo_toplevel()
-        escondidas = []
+        escondidas = []         # (janela, transparência anterior)
         for j in dict.fromkeys((self.app, janela)):
             try:
                 # Uma janela modal (grab) escondida continuaria "dona" do mouse e do teclado: o
@@ -244,20 +244,15 @@ class PainelAnexos(ctk.CTkFrame):
                 j.grab_release()
             except Exception:
                 pass
-            try:
-                if str(j.state()) != "withdrawn":
-                    j.withdraw()
-                    escondidas.append(j)
-            except Exception:
-                log.debug("Não foi possível esconder a janela", exc_info=True)
+            item = self._esconder(j)
+            if item:
+                escondidas.append(item)
 
         def retomar():
             self._ocupado = False
-            for j in escondidas:
-                try:
-                    j.deiconify()
-                except Exception:
-                    log.debug("Não foi possível reexibir a janela", exc_info=True)
+            for item in escondidas:
+                self._reexibir(item)
+
             def devolver_foco():
                 try:
                     janela.lift()
@@ -293,6 +288,39 @@ class PainelAnexos(ctk.CTkFrame):
 
         # pequena espera para a janela sumir da tela antes da foto
         self.app.after(450, fotografar)
+
+    @staticmethod
+    def _esconder(j):
+        """Deixa a janela INVISÍVEL sem tirá-la da barra de tarefas (transparência total): o botão e
+        o ícone do aplicativo continuam exatamente os mesmos. Só se o sistema não permitir isso é
+        que a janela é minimizada para fora da tela (withdraw)."""
+        try:
+            if str(j.state()) == "withdrawn":
+                return None
+        except Exception:
+            return None
+        try:
+            anterior = float(j.attributes("-alpha"))
+            j.attributes("-alpha", 0.0)
+            return (j, "alpha", anterior)
+        except Exception:
+            try:
+                j.withdraw()
+                return (j, "withdraw", 1.0)
+            except Exception:
+                log.debug("Não foi possível esconder a janela", exc_info=True)
+                return None
+
+    @staticmethod
+    def _reexibir(item) -> None:
+        j, modo, anterior = item
+        try:
+            if modo == "alpha":
+                j.attributes("-alpha", anterior)
+            else:
+                j.deiconify()
+        except Exception:
+            log.debug("Não foi possível reexibir a janela", exc_info=True)
 
     # ------------------------------------------------------------------
     # Remoção e gravação
