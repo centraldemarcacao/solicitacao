@@ -121,7 +121,8 @@ class AtalhosMixin:
             elif tipo == "edicao":
                 self.db.atualizar(
                     dados["id"], dados["nome"], dados["contato"], dados["descricao"],
-                    dados["lembrete"], dados["prioridade"])
+                    dados["lembrete"], dados["prioridade"],
+                    lembrete_hora=dados.get("lembrete_hora"))
         except Exception as exc:
             self.toast.mostrar(f"Não foi possível desfazer: {exc}", "erro", 6000)
             return False

@@ -189,6 +189,7 @@ class CTkTextbox(Widget):
     def get(self, a, b=None): return self.text + "\n"
     def delete(self, a, b=None): self.text = ""
     def insert(self, i, t): self.text += t
+    def count(self, a, b, c): return (self.text.count("\n") + 1 + len(self.text) // 60,)
 class CTkSegmentedButton(Widget):
     CTK=True; ALLOWED=SEGMENT
     def setup(self): self.valor = None
@@ -493,7 +494,7 @@ tf = textos(app.paginas["novo"])
 check("Contato" in tf and "Nome" in tf and not any(t.endswith(" *") for t in tf), "rótulos do formulário sem asterisco (nada é obrigatório)")
 check(not any("paciente" in t.lower() and "Nome" in t for t in tf), "'Nome do paciente' não existe mais no formulário")
 check(not any("ramal" in t.lower() or "e-mail" in t.lower() or "(" in t and "Contato" in t for t in tf if t.startswith("Contato")), "rótulo de contato sem parênteses")
-check(tf.index("Contato") < tf.index("Nome") < tf.index("Descrição da solicitação"), "ordem: Contato, Nome, Descrição")
+check(tf.index("Contato") < tf.index("Nome") < tf.index("Anotações Copiáveis"), "ordem: Contato, Nome, Anotações Copiáveis")
 check(app.ent_contato._cfg["placeholder_text"] == "Ex.: (84) 99999-0000", "dica do contato só com telefone")
 base_ids = {r[0] for r in app.db.listar()}
 hoje, amanha = date.today(), date.today() + timedelta(days=1)
@@ -685,7 +686,7 @@ def achar(w, tipo, acc=None):
     for k in w.kids: achar(k, tipo, acc)
     return acc
 ents = achar(dlg, "CTkEntry")
-check(len(ents) == 3, "edição tem Contato, Nome e Retorno")
+check(len(ents) == 4, "edição tem Contato, Nome, Retorno e horário")
 ents[0].text = "999"; ents[1].text = "Nome Editado"; ents[2].text = ""; ents[2].insert(0, amanha.strftime("%d/%m/%Y"))
 salvar = next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações")
 salvar.invoke()
@@ -695,6 +696,21 @@ app.editar_registro(rid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
 ents[2].text = ""
 next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
 check(app.db.obter(rid)[6] is None, "limpar o campo remove o retorno")
+# horário do retorno
+app.editar_registro(rid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
+ents[2].text = ""; ents[2].insert(0, amanha.strftime("%d/%m/%Y")); ents[3].text = ""; ents[3].insert(0, "1430")
+next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
+check(app.db.obter_detalhado(rid)["lembrete_hora"] == "14:30", "edição grava o horário do retorno (1430 -> 14:30)")
+check("às 14:30" in app._texto_retorno(app.db.obter_detalhado(rid)), "detalhes mostram o horário")
+app.editar_registro(rid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
+check(ents[3].text == "14:30", "edição mostra o horário atual")
+ents[2].text = ""; ents[3].text = "10:00"
+next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
+check(app.db.obter_detalhado(rid)["lembrete_hora"] == "14:30", "horário sem data é recusado (nada gravado)")
+app.editar_registro(rid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
+ents[2].text = ""; ents[3].text = ""
+next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
+check(app.db.obter_detalhado(rid)["lembrete_hora"] is None and app.db.obter(rid)[6] is None, "limpar data e horário remove o retorno")
 # retorno já vencido preservado na edição sem mexer na data
 vid = conn_ids[0]; app.editar_registro(vid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
 check(ents[2].text == (hoje - timedelta(days=2)).strftime("%d/%m/%Y"), "edição mostra o retorno atual")
@@ -1127,6 +1143,32 @@ _Relogio.agora = _dt(2026, 11, 13, 12, 0, 0)
 app._ciclo_pausas(); check(app._dialogo_pausa is not None and app._dialogo_pausa._title == "Pausa para lanche", "novo horário (12:00) passa a avisar")
 app.alternar_alertas_pausa(); check(app.prefs.alertas_pausa is False and "desativados" in app.toast._rotulo.cget("text"), "Ctrl+L desliga direto")
 app.alternar_alertas_pausa(); check(app.prefs.alertas_pausa is True and "12:00" in app.toast._rotulo.cget("text"), "Ctrl+L liga e mostra os horários atuais")
+
+# alerta de retorno com horário (mesmo sino das pausas)
+_rid_ret = app.db.inserir("Fulana Retorno", "84999990000", "Ligar de volta", "2026-11-11", lembrete_hora="15:00")
+_rid_sem = app.db.inserir("Sem Hora", "", "x", "2026-11-11")
+_Relogio.agora = _dt(2026, 11, 11, 14, 59, 0); app._dialogo_retorno = None
+app._ciclo_pausas(); check(app._dialogo_retorno is None, "retorno 15:00: nada antes do horário")
+_Relogio.agora = _dt(2026, 11, 11, 15, 0, 3); app._ciclo_pausas()
+check(app._dialogo_retorno is not None and app._dialogo_retorno._title == "Retorno agendado", "retorno 15:00: janela de alerta aparece no horário")
+_ja = len(app._retornos_avisados); app._ciclo_pausas()
+check(len(app._retornos_avisados) == _ja == 1, "o mesmo retorno não avisa de novo")
+app._dialogo_retorno = None; app.prefs.alertas_pausa = False
+_Relogio.agora = _dt(2026, 11, 11, 15, 1, 0); app._retornos_avisados.clear(); app._ciclo_pausas()
+check(app._dialogo_retorno is None, "sino desligado: retorno também não avisa")
+app.prefs.alertas_pausa = True
+app.db.atualizar_status(_rid_ret, "Atendida"); _Relogio.agora = _dt(2026, 11, 11, 15, 2, 0)
+app._retornos_avisados.clear(); app._ciclo_pausas()
+check(app._dialogo_retorno is None, "retorno de solicitação atendida não avisa")
+for _i in (_rid_ret, _rid_sem): app.db._executar("DELETE FROM solicitacoes WHERE id = ?", (_i,))
+app.atualizar_tudo()
+
+# anotações copiáveis: quebras de linha e altura da caixa
+app.txt_desc.delete("1.0", "end"); app.txt_desc.insert("1.0", "linha\n" * 12)
+app._atualizar_contador()
+check(app.txt_desc._cfg.get("height", 0) > 110, "caixa de anotações cresce com o texto")
+app.txt_desc.delete("1.0", "end"); app._atualizar_contador()
+check(app.txt_desc._cfg.get("height") == 110, "caixa volta ao tamanho mínimo com o texto vazio")
 
 # --- segurança: PIN, bloqueio, backups criptografados, configurações, diagnóstico ---
 import time as _time, threading as _threading

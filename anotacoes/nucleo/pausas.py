@@ -137,3 +137,28 @@ def marcar_avisada(ja_avisadas: set, pausa: Pausa, dia: date) -> None:
     """Registra a pausa como avisada no dia e esquece os dias anteriores."""
     ja_avisadas.difference_update({c for c in ja_avisadas if c[0] != dia})
     ja_avisadas.add((dia, pausa.chave, pausa.rotulo))
+
+
+# --- Alerta de retorno marcado com horário ------------------------------------
+# Mesma ideia das pausas: janela com sinal sonoro no horário. Como o retorno é uma tarefa
+# (não um intervalo), a tolerância é maior: se o programa estava ocupado/dormindo, ainda avisa.
+TOLERANCIA_RETORNO_SEGUNDOS = 15 * 60
+
+
+def retorno_devido(agora: datetime, itens, ja_avisados: set) -> Optional[tuple]:
+    """Primeiro retorno de hoje cujo horário já chegou (dentro da tolerância) e que ainda não
+    foi avisado. `itens`: [(id, 'HH:MM', ...)] (veja `Database.retornos_com_horario`);
+    `ja_avisados` guarda (data, id, 'HH:MM'): mudar o horário permite avisar de novo."""
+    for item in itens:
+        hora = interpretar_horario(item[1])
+        if hora is None or (agora.date(), item[0], item[1]) in ja_avisados:
+            continue
+        atraso = (agora - datetime.combine(agora.date(), hora)).total_seconds()
+        if 0 <= atraso <= TOLERANCIA_RETORNO_SEGUNDOS:
+            return item
+    return None
+
+
+def marcar_retorno_avisado(ja_avisados: set, item, dia: date) -> None:
+    ja_avisados.difference_update({c for c in ja_avisados if c[0] != dia})
+    ja_avisados.add((dia, item[0], item[1]))

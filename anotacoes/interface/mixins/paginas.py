@@ -28,7 +28,6 @@ from anotacoes.nucleo.util import (
     formatar_data,
     formatar_lembrete,
     formatar_tamanho,
-    interpretar_data,
     plural,
     resumir,
 )
@@ -117,13 +116,15 @@ class PaginasExtrasMixin:
 
         linha_desc = ctk.CTkFrame(corpo, fg_color="transparent")
         linha_desc.pack(fill="x")
-        self._rotulo(linha_desc, "Descrição da solicitação", lado="left")
+        self._rotulo(linha_desc, "Anotações Copiáveis", lado="left")
         lbl_aviso = self._criar_aviso_dados(linha_desc)
         err_retorno = self._rotulo_erro(corpo, lado="bottom")
         linha_retorno, ent_retorno = self._campo_retorno(corpo)
         linha_retorno.pack(side="bottom", fill="x", pady=(0, 0))
         self._ligar_mascara_data(ent_retorno)
         ent_retorno.insert(0, formatar_lembrete(reg["lembrete"]))
+        if reg.get("lembrete_hora"):
+            ent_retorno.hora.insert(0, reg["lembrete_hora"])
         painel_anexos = PainelAnexos(
             corpo, self, ORIGEM_SOLICITACAO,
             aviso=("Ao marcar como atendida, as imagens são apagadas junto com os dados do "
@@ -182,12 +183,12 @@ class PaginasExtrasMixin:
             erros = validar_campos(nome, contato, descricao)
             if not (nome or contato or descricao or painel_anexos.tem_itens()):
                 erros["contato"] = "Preencha ao menos um campo."
-            lembrete = None
+            lembrete = hora_retorno = None
             try:
                 # mantém a data já gravada, mesmo se ela já passou; novas datas não podem ser passadas
                 texto_data = ent_retorno.get().strip()
-                lembrete = interpretar_data(
-                    texto_data, permitir_passado=(texto_data == formatar_lembrete(reg["lembrete"])))
+                lembrete, hora_retorno = self._ler_retorno(
+                    ent_retorno, permitir_passado=(texto_data == formatar_lembrete(reg["lembrete"])))
             except ValueError as exc:
                 erros["retorno"] = str(exc)
             for chave, (campo, rotulo) in campos.items():
@@ -198,7 +199,8 @@ class PaginasExtrasMixin:
             try:
                 prioridade = "Urgente" if chk_urgente.get() else "Normal"
                 alterado = self.db.atualizar(
-                    reg["id"], nome, contato, descricao, lembrete, prioridade)
+                    reg["id"], nome, contato, descricao, lembrete, prioridade,
+                    lembrete_hora=hora_retorno)
             except Exception as exc:
                 err_desc.configure(text=f"Não foi possível salvar: {exc}")
                 return
@@ -208,6 +210,7 @@ class PaginasExtrasMixin:
                 self.registrar_desfazer("edicao", {
                     "id": reg["id"], "nome": reg["nome"], "contato": reg["contato"] or "",
                     "descricao": reg["descricao"], "lembrete": reg["lembrete"],
+                    "lembrete_hora": reg.get("lembrete_hora"),
                     "prioridade": reg["prioridade"]}, "edição")
             self.atualizar_tudo()
             if problemas:

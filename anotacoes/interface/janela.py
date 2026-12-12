@@ -77,6 +77,7 @@ from anotacoes.nucleo.database import (
 from anotacoes.nucleo.identidade import Identidade, titulo_completo
 from anotacoes.nucleo.preferencias import Preferencias
 from anotacoes.nucleo.prazos import MAX_PRAZOS, PRAZOS_PADRAO, interpretar_prazos, rotulo_prazo
+from anotacoes.nucleo.pausas import interpretar_horario
 from anotacoes.nucleo.util import (
     DIAS,
     MESES,
@@ -444,6 +445,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             "nome": self.ent_nome.get(),
             "descricao": self.txt_desc.get("1.0", "end").strip(),
             "retorno": self.ent_retorno.get(),
+            "hora": self.ent_retorno.hora.get(),
             "urgente": bool(self.chk_urgente.get()),
             "anexos": self.painel_anexos.estado(),
         }
@@ -458,6 +460,8 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
                              (self.ent_retorno, e["retorno"])):
             if valor:
                 campo.insert(0, valor)
+        if e.get("hora"):
+            self.ent_retorno.hora.insert(0, e["hora"])
         if e["descricao"]:
             self.txt_desc.insert("1.0", e["descricao"])
         if e["urgente"]:
@@ -798,7 +802,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         # Descrição
         linha = ctk.CTkFrame(f, fg_color="transparent")
         linha.pack(fill="x")
-        self._rotulo(linha, "Descrição da solicitação", lado="left")
+        self._rotulo(linha, "Anotações Copiáveis", lado="left")
         self.lbl_contador = ctk.CTkLabel(
             linha, text=f"0 / {MAX_DESCRICAO}", font=fonte(12),
             text_color=T.TEXTO_SUAVE,
@@ -895,6 +899,14 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             border_color=T.BORDA, fg_color=T.SUPERFICIE, text_color=T.TEXTO,
         )
         entrada.pack(side="left")
+        hora = ctk.CTkEntry(
+            linha, width=70, height=38, font=fonte(14), placeholder_text="hh:mm",
+            placeholder_text_color=T.PLACEHOLDER, corner_radius=10, border_width=2,
+            border_color=T.BORDA, fg_color=T.SUPERFICIE, text_color=T.TEXTO,
+        )
+        hora.pack(side="left", padx=(6, 0))
+        entrada.hora = hora          # o horário acompanha a data
+        self._ligar_mascara_hora(hora)
         atalhos = ctk.CTkFrame(linha, fg_color="transparent")
         atalhos.pack(side="left")
         self._montar_atalhos_retorno(atalhos, entrada)
@@ -954,6 +966,45 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         entrada.delete(0, "end")
         if dias is not None:
             entrada.insert(0, (date.today() + timedelta(days=dias)).strftime("%d/%m/%Y"))
+        else:                                   # "Limpar" apaga também o horário
+            hora = getattr(entrada, "hora", None)
+            if hora is not None:
+                hora.delete(0, "end")
+
+    @staticmethod
+    def _mascarar_hora(texto: str) -> str:
+        """1430 -> 14:30 (só quando são apenas números; qualquer outra coisa fica como está)."""
+        n = texto.replace(":", "")
+        if not texto or not n.isdigit() or len(n) > 4:
+            return texto
+        return n[:2] + (":" + n[2:] if len(n) > 2 else "")
+
+    @classmethod
+    def _ligar_mascara_hora(cls, entrada) -> None:
+        """Digitando só números, coloca os dois pontos: 1430 -> 14:30."""
+        def aplicar(_evento=None):
+            texto = entrada.get()
+            novo = cls._mascarar_hora(texto)
+            if novo != texto:
+                entrada.delete(0, "end")
+                entrada.insert(0, novo)
+        entrada.bind("<KeyRelease>", aplicar, add="+")
+
+    @staticmethod
+    def _ler_retorno(entrada, permitir_passado: bool = False):
+        """(data ISO ou None, 'HH:MM' ou None) dos campos de retorno. ValueError com a mensagem
+        para a pessoa; horário sem data é erro (não há dia para avisar)."""
+        data = interpretar_data(entrada.get(), permitir_passado=permitir_passado)
+        campo = getattr(entrada, "hora", None)
+        texto = campo.get().strip() if campo is not None else ""
+        if not texto:
+            return data, None
+        hora = interpretar_horario(texto)
+        if hora is None:
+            raise ValueError("Horário inválido. Use o formato 14:30.")
+        if not data:
+            raise ValueError("Informe a data do retorno para usar o horário.")
+        return data, hora.strftime("%H:%M")
 
     @staticmethod
     def _ligar_mascara_data(entrada) -> None:
@@ -1105,6 +1156,31 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self._digitando(self.txt_desc)
         self._avisar_dados_pessoais(self.txt_desc, self.ent_nome, self.ent_contato,
                                     self.lbl_aviso_desc)
+        self._ajustar_altura_descricao()
+
+    ALTURA_DESC_MIN, ALTURA_DESC_MAX = 110, 360
+
+    def _ajustar_altura_descricao(self) -> None:
+        """A caixa de "Anotações Copiáveis" cresce com o texto (linhas visíveis, já com a
+        quebra automática), até um limite; a janela sobe junto se estiver no tamanho mínimo."""
+        try:
+            caixa = self.txt_desc
+            interno = getattr(caixa, "_textbox", caixa)
+            contagem = interno.count("1.0", "end", "displaylines")
+            linhas = max(1, int(contagem[0] if contagem else 1))
+            try:
+                escala = float(self._get_window_scaling()) or 1.0
+                altura_linha = fonte(15).metrics("linespace") / escala
+            except Exception:
+                altura_linha = 22
+            alvo = int(min(self.ALTURA_DESC_MAX, max(self.ALTURA_DESC_MIN,
+                                                    linhas * altura_linha + 30)))
+            if abs(alvo - getattr(self, "_altura_desc", 0)) >= 4:
+                self._altura_desc = alvo
+                caixa.configure(height=alvo)
+                self.after(40, self._garantir_altura_do_formulario)
+        except Exception:
+            log.debug("Não foi possível ajustar a altura da descrição", exc_info=True)
 
     def _atalho_salvar(self) -> None:
         if self.paginas[PAG_NOVO].winfo_ismapped():
@@ -1118,13 +1194,13 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
 
         self._limpar_todos_erros()
         erros = validar_campos(nome, contato, descricao)
-        lembrete = None
+        lembrete = hora_retorno = None
         if not (nome or contato or descricao or self.painel_anexos.tem_itens()):
             self.toast.mostrar("Preencha ao menos um campo para salvar.", "aviso")
             self.ent_contato.focus_set()
             return
         try:
-            lembrete = interpretar_data(self._texto(self.ent_retorno))
+            lembrete, hora_retorno = self._ler_retorno(self.ent_retorno)
         except ValueError as exc:
             erros["retorno"] = str(exc)
         if erros:
@@ -1141,7 +1217,8 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
 
         try:
             novo_id = self.db.inserir(
-                nome, contato, descricao, lembrete, self._prioridade_do_formulario())
+                nome, contato, descricao, lembrete, self._prioridade_do_formulario(),
+                lembrete_hora=hora_retorno)
         except Exception as exc:
             self.toast.mostrar(f"Não foi possível salvar: {exc}", "erro", 6000)
             return
@@ -1164,6 +1241,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.ent_contato.delete(0, "end")
         self.ent_nome.delete(0, "end")
         self.ent_retorno.delete(0, "end")
+        self.ent_retorno.hora.delete(0, "end")
         self.txt_desc.delete("1.0", "end")
         self.painel_anexos.limpar()
         self._limpar_todos_erros()
@@ -1656,6 +1734,8 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         if not reg["lembrete"]:
             return "Não marcado"
         data = formatar_lembrete(reg["lembrete"])
+        if reg.get("lembrete_hora"):
+            data += f" às {reg['lembrete_hora']}"
         situacao = situacao_retorno(reg["lembrete"], reg["status"])
         if situacao == "atrasado":
             return f"{data} (atrasado)"
@@ -1727,7 +1807,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         titulo_desc = ctk.CTkFrame(janela, fg_color="transparent")
         titulo_desc.pack(fill="x", padx=28, pady=(16, 6))
         ctk.CTkLabel(
-            titulo_desc, text="DESCRIÇÃO DA SOLICITAÇÃO", font=fonte(11, "bold"),
+            titulo_desc, text="ANOTAÇÕES COPIÁVEIS", font=fonte(11, "bold"),
             text_color=T.TEXTO_SUAVE, anchor="w",
         ).pack(side="left")
         if reg.get("anonimizado_em"):
