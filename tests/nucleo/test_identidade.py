@@ -67,18 +67,27 @@ class TestIdentidade(unittest.TestCase):
             self.ident.aplicar()     # não pode lançar
 
     # --- logo e ícone ----------------------------------------------------
-    def test_definir_logo_gera_png_e_ico(self):
+    def test_definir_logo_gera_so_o_png_e_nao_o_icone_da_janela(self):
         self.ident.definir_logo(self.imagem(tamanho=(900, 300)))
-        logo, ico = self.ident.caminho_logo(), self.ident.caminho_icone()
-        self.assertTrue(logo and ico)
+        logo = self.ident.caminho_logo()
+        self.assertTrue(logo)
+        self.assertFalse(os.path.exists(os.path.join(self.ident.pasta, identidade.ARQ_ICONE)))
         with Image.open(logo) as im:
             self.assertLessEqual(max(im.size), identidade.LADO_LOGO)
             self.assertAlmostEqual(im.width / im.height, 3.0, delta=0.05)   # proporção mantida
             self.assertEqual(im.mode, "RGBA")
-        with Image.open(ico) as im:
-            self.assertEqual(im.format, "ICO")
-            self.assertIn((32, 32), im.info["sizes"])
-            self.assertIn((256, 256), im.info["sizes"])
+
+    def test_icone_personalizado_de_versao_antiga_e_removido(self):
+        antigo = os.path.join(self.ident.pasta, identidade.ARQ_ICONE)
+        os.makedirs(self.ident.pasta, exist_ok=True)
+        with open(antigo, "wb") as arq:
+            arq.write(b"ico antigo")
+        self.ident.aplicar()
+        self.assertFalse(os.path.exists(antigo))
+        with open(antigo, "wb") as arq:
+            arq.write(b"ico antigo")
+        self.ident.definir_logo(self.imagem())
+        self.assertFalse(os.path.exists(antigo))
 
     def test_formatos_aceitos(self):
         for formato, ext, modo in (("JPEG", "jpg", "RGB"), ("BMP", "bmp", "RGB"),
@@ -137,7 +146,6 @@ class TestIdentidade(unittest.TestCase):
         self.ident.aplicar()
         self.ident.remover_logo()
         self.assertIsNone(self.ident.caminho_logo())
-        self.assertIsNone(self.ident.caminho_icone())
         self.ident.definir_logo(self.imagem())
         self.ident.restaurar_padrao()
         self.assertIsNone(self.ident.carregar())

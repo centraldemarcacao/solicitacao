@@ -1,8 +1,8 @@
 """
 identidade.py
 -------------
-Janela "Personalizar": nome, subtítulo e logo do programa (e, a partir do logo,
-o ícone da janela). Aberta pelo botão de lápis no rodapé do menu lateral.
+Janela "Personalizar": nome, subtítulo e logo da barra lateral. O ícone da janela e da
+barra de tarefas não muda (é sempre o do aplicativo). Aberta pelo botão de lápis no rodapé do menu lateral.
 """
 
 import os
@@ -50,7 +50,7 @@ class DialogoIdentidade(ctk.CTkToplevel):
         self.ent_nome.insert(0, T.NOME_INSTITUICAO)
         self.ent_sub.insert(0, T.SUBTITULO)
 
-        ctk.CTkLabel(corpo, text="Logo e ícone da janela", font=fonte(13, "bold"),
+        ctk.CTkLabel(corpo, text="Logo da barra lateral", font=fonte(13, "bold"),
                      text_color=T.TEXTO, anchor="w").pack(anchor="w", pady=(12, 4))
         linha = ctk.CTkFrame(corpo, fg_color="transparent")
         linha.pack(fill="x")
@@ -75,9 +75,9 @@ class DialogoIdentidade(ctk.CTkToplevel):
         ).pack(anchor="w", pady=(6, 0))
         alinhar_esquerda(ctk.CTkLabel(
             corpo, font=fonte(12), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=480,
-            text="Aceita PNG, JPG, BMP, GIF, WEBP ou ICO (até 10 MB). O ícone da janela e da "
-                 "barra de tarefas é gerado a partir dessa imagem. O ícone do arquivo .exe "
-                 "no Explorer não muda.")).pack(anchor="w", pady=(8, 0))
+            text="Aceita PNG, JPG, BMP, GIF, WEBP ou ICO (até 10 MB). O ícone da janela, o da "
+                 "barra de tarefas e o do arquivo .exe NÃO mudam: continuam sendo os do "
+                 "aplicativo.")).pack(anchor="w", pady=(8, 0))
 
         self.lbl_erro = ctk.CTkLabel(corpo, text="", font=fonte(13, "bold"),
                                      text_color=T.VERMELHO, anchor="w", wraplength=480)
