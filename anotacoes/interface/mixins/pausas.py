@@ -25,7 +25,8 @@ from anotacoes.interface.widgets import alinhar_esquerda, centralizar, fonte
 from anotacoes.nucleo import inicializacao
 from anotacoes.nucleo.pausas import (HORARIOS_PADRAO, MODELOS, NOMES_PADRAO,
                                      interpretar_horario, limpar_nome, marcar_avisada,
-                                     montar_pausas, pausa_devida)
+                                     marcar_retorno_avisado, montar_pausas, pausa_devida,
+                                     retorno_devido)
 
 log = logging.getLogger(__name__)
 
@@ -106,6 +107,64 @@ class DialogoPausa(ctk.CTkToplevel):
             log.debug("Falha ignorada em _trazer_para_frente()", exc_info=True)
 
 
+class DialogoRetorno(ctk.CTkToplevel):
+    """Aviso de retorno agendado (data + horário). Igual ao de pausa: não é modal, fica à frente
+    das outras janelas e toca o sinal; oferece abrir a solicitação."""
+
+    def __init__(self, pai, item, ao_abrir) -> None:
+        super().__init__(pai, fg_color=T.CARD)
+        rid, hora, nome, contato, descricao = item[:5]
+        self.title("Retorno agendado")
+        self.resizable(False, False)
+        centralizar(self, pai, 460, 320)
+        self.attributes("-topmost", True)
+
+        ctk.CTkFrame(self, fg_color=T.AMBAR, height=6, corner_radius=0).pack(fill="x")
+        corpo = ctk.CTkFrame(self, fg_color="transparent")
+        corpo.pack(fill="both", expand=True, padx=30, pady=(24, 8))
+        topo = ctk.CTkFrame(corpo, fg_color="transparent")
+        topo.pack(fill="x")
+        circulo = ctk.CTkFrame(topo, width=56, height=56, corner_radius=28, fg_color=T.AMBAR_CLARO)
+        circulo.pack(side="left")
+        circulo.pack_propagate(False)
+        ctk.CTkLabel(circulo, text="", image=icone("bell", T.AMBAR, 28)).place(
+            relx=0.5, rely=0.5, anchor="center")
+        textos = ctk.CTkFrame(topo, fg_color="transparent")
+        textos.pack(side="left", padx=(16, 0), fill="x", expand=True)
+        ctk.CTkLabel(textos, text="Retorno agendado", font=fonte(19, "bold"),
+                     text_color=T.TEXTO, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(textos, text=f"{hora}  •  Solicitação nº {rid}", font=fonte(14, "bold"),
+                     text_color=T.AMBAR, anchor="w").pack(anchor="w")
+
+        resumo = " ".join((descricao or "").split())
+        if len(resumo) > 140:
+            resumo = resumo[:137] + "..."
+        linhas = [t for t in ((nome or "").strip(), (contato or "").strip(), resumo) if t]
+        alinhar_esquerda(ctk.CTkLabel(
+            corpo, text="\n".join(linhas) or "Sem detalhes.", font=fonte(14),
+            text_color=T.TEXTO_SUAVE, anchor="w", wraplength=390,
+        )).pack(anchor="w", pady=(18, 0))
+
+        botoes = ctk.CTkFrame(self, fg_color="transparent")
+        botoes.pack(fill="x", padx=30, pady=(8, 24))
+        ctk.CTkButton(
+            botoes, text="Ok", width=90, height=42, font=fonte(14, "bold"),
+            fg_color=T.AMBAR, hover_color=T.AMBAR_HOVER, text_color=T.SOBRE_COR,
+            command=self.destroy).pack(side="right")
+        ctk.CTkButton(
+            botoes, text="Abrir solicitação", width=150, height=42, font=fonte(14, "bold"),
+            fg_color="transparent", text_color=T.TEXTO, border_width=2,
+            border_color=T.BORDA_FORTE, hover_color=T.FUNDO,
+            command=lambda: (self.destroy(), ao_abrir(rid))).pack(side="right", padx=(0, 10))
+        self.bind("<Escape>", lambda _e: self.destroy())
+        try:
+            self.deiconify()
+            self.lift()
+            self.focus_force()
+        except Exception:
+            log.debug("Falha ignorada em DialogoRetorno()", exc_info=True)
+
+
 class DialogoHorariosPausa(ctk.CTkToplevel):
     """Janela "Alertas de pausa": liga/desliga e horários. Não é modal, para que um
     aviso que chegue enquanto ela está aberta possa ser fechado normalmente."""
@@ -130,7 +189,8 @@ class DialogoHorariosPausa(ctk.CTkToplevel):
         alinhar_esquerda(ctk.CTkLabel(
             corpo, text="Uma janela com sinal sonoro avisa nos horários abaixo, todos os dias. "
                         "Você pode mudar o nome e o horário de cada pausa (formato 14:40). "
-                        "O nome aparece no título do aviso.",
+                        "O nome aparece no título do aviso. Retornos marcados com horário "
+                        "também avisam, enquanto esta opção estiver ligada.",
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=450,
         )).pack(anchor="w", pady=(4, 14))
 
@@ -259,6 +319,9 @@ class PausasMixin:
     def _iniciar_pausas(self) -> None:
         self._pausas_avisadas = set()   # (data, chave, "HH:MM") já avisados
         self._dialogo_pausa = None
+        self._dialogo_retorno = None
+        self._retornos_avisados = set()  # (data, id, "HH:MM") já avisados
+        self._retornos_cache = (None, [])  # (minuto da consulta, itens de hoje com horário)
         self._dialogo_horarios = None
         self._pausas = montar_pausas(self.prefs.horarios_pausa, self.prefs.nomes_pausa)
         self.after(INTERVALO_MS, self._ciclo_pausas)
@@ -272,9 +335,50 @@ class PausasMixin:
                     # Marca antes de mostrar: se algo falhar, não repete a cada segundo.
                     marcar_avisada(self._pausas_avisadas, pausa, agora.date())
                     self._avisar_pausa(pausa)
+                self._checar_retornos(agora)
         except Exception:
-            pass   # um problema aqui nunca pode parar o laço nem a janela principal
+            log.debug("Falha no ciclo de alertas", exc_info=True)   # nunca para o laço
         self.after(INTERVALO_MS, self._ciclo_pausas)
+
+    def _checar_retornos(self, agora) -> None:
+        """Retorno marcado com horário: avisa na hora, como as pausas (liga/desliga no mesmo sino).
+        A consulta ao banco é feita no máximo uma vez por minuto."""
+        minuto = agora.strftime("%Y-%m-%d %H:%M")
+        if self._retornos_cache[0] != minuto:
+            try:
+                itens = self.db.retornos_com_horario(agora.date().isoformat())
+            except Exception:
+                log.debug("Falha ao consultar retornos com horário", exc_info=True)
+                itens = []
+            self._retornos_cache = (minuto, itens)
+        item = retorno_devido(agora, self._retornos_cache[1], self._retornos_avisados)
+        if item is None:
+            return
+        marcar_retorno_avisado(self._retornos_avisados, item, agora.date())
+        self._avisar_retorno(item)
+
+    def _avisar_retorno(self, item) -> None:
+        anterior = self._dialogo_retorno
+        if anterior is not None:
+            try:
+                anterior.destroy()
+            except Exception:
+                log.debug("Falha ao fechar o aviso de retorno anterior", exc_info=True)
+        try:
+            self._dialogo_retorno = DialogoRetorno(self, item, self._abrir_do_alerta)
+        except Exception:
+            self._dialogo_retorno = None
+            self.toast.mostrar(f"{item[1]} — retorno agendado (solicitação nº {item[0]})",
+                               "aviso", 15000)
+        self._bipar(BIPES)
+
+    def _abrir_do_alerta(self, registro_id) -> None:
+        try:
+            self.deiconify()
+            self.lift()
+            self.ver_detalhes(registro_id)
+        except Exception:
+            log.debug("Falha ao abrir a solicitação do alerta", exc_info=True)
 
     def _avisar_pausa(self, pausa) -> None:
         anterior = self._dialogo_pausa

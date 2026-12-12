@@ -4,6 +4,10 @@ Formato: versão mais recente primeiro. As versões são publicadas em **Release
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
 ## 3.5.0 — Imagens anexadas
+* **Horário do retorno**: ao lado da data de "Retornar em" há um campo hh:mm (digite 1430 e ele vira 14:30), no formulário novo e na edição. No horário marcado o programa abre uma janela "Retorno agendado" (à frente das outras, com sinal sonoro e botão "Abrir solicitação"), no mesmo esquema dos alertas de pausa e ligada pelo mesmo sino. Só avisa solicitações pendentes; o horário aparece nos detalhes e some junto com a data (ou na anonimização).
+* O campo "Descrição da solicitação" agora se chama **Anotações Copiáveis** (formulário, edição e detalhes).
+* Anotações Copiáveis: a caixa **cresce conforme o tamanho do texto** (até um limite; a janela sobe junto se estiver no tamanho mínimo e volta ao normal quando o texto diminui).
+* Modelos (balões): o editor agora usa caixa de várias linhas e **preserva as quebras de linha**; modelos antigos gravados numa linha só ("Dados:Nome:Data:") voltam a ter um campo por linha ao serem usados.
 * Janela pequena/estreita: o aviso de dados pessoais (CPF, telefone etc.) ficava cortado e sobreposto ao título "Descrição da solicitação". Agora aparece em linha própria, abaixo do título, com quebra automática, e some por completo quando não há aviso (formulário novo e edição).
 * Personalizar: a imagem escolhida vale só como **logo da barra lateral**. O ícone da janela e da barra de tarefas é sempre o do aplicativo (o `icone_personalizado.ico` de versões anteriores é ignorado e removido).
 * Ícone: na captura de tela o programa só fica transparente (não some da barra de tarefas) e todas as janelas filhas usam o mesmo ícone do aplicativo, em vez do ícone azul padrão do CustomTkinter.

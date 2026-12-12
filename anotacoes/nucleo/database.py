@@ -33,6 +33,7 @@ from anotacoes.caminhos import empacotado, pasta_programa
 from anotacoes.nucleo import lgpd, seguranca
 from anotacoes.nucleo.anexos import ANEXOS_SQL, AnexosMixin
 from anotacoes.nucleo.contatos import CONTATOS_SQL, ContatosMixin
+from anotacoes.nucleo.pausas import interpretar_horario
 
 log = logging.getLogger(__name__)
 
@@ -84,6 +85,7 @@ COLUNAS_NOVAS = {
     "editado_em": "TEXT",
     "excluido_em": "TEXT",
     "lembrete": "TEXT",
+    "lembrete_hora": "TEXT",          # horário do retorno ('HH:MM'); NULL = sem horário
     "prioridade": "TEXT NOT NULL DEFAULT 'Normal'",
     # LGPD (v3.0): quando os dados identificáveis foram removidos (NULL = ainda não).
     "anonimizado_em": "TEXT",
@@ -119,7 +121,7 @@ WHEN NEW.status = 'Atendida' AND NEW.anonimizado_em IS NULL
 BEGIN
     UPDATE solicitacoes
        SET nome_paciente = '{_NOME_ANONIMO_SQL}', contato = '',
-           descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL,
+           descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL, lembrete_hora = NULL,
            anonimizado_em = strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
      WHERE id = NEW.id;
     DELETE FROM anexos WHERE origem = 'solicitacao' AND origem_id = NEW.id;
@@ -131,7 +133,7 @@ WHEN NEW.status = 'Atendida' AND NEW.anonimizado_em IS NULL
 BEGIN
     UPDATE solicitacoes
        SET nome_paciente = '{_NOME_ANONIMO_SQL}', contato = '',
-           descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL,
+           descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL, lembrete_hora = NULL,
            anonimizado_em = strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
      WHERE id = NEW.id;
     DELETE FROM anexos WHERE origem = 'solicitacao' AND origem_id = NEW.id;
@@ -188,6 +190,17 @@ def validar_lembrete(valor) -> Optional[str]:
         return datetime.strptime(valor, "%Y-%m-%d").strftime("%Y-%m-%d")
     except (ValueError, TypeError):
         raise ValueError("Data de retorno inválida.")
+
+
+def validar_hora_lembrete(valor) -> Optional[str]:
+    """Aceita None/'' (sem horário) ou 'HH:MM' (também 14h40, 1440, 9). Retorna 'HH:MM'.
+    ValueError se inválido."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    hora = interpretar_horario(valor)
+    if hora is None:
+        raise ValueError("Horário de retorno inválido. Use o formato 14:30.")
+    return hora.strftime("%H:%M")
 
 
 def validar_prioridade(valor) -> str:
@@ -461,7 +474,8 @@ class Database(ContatosMixin, AnexosMixin):
 
     def inserir(self, nome_paciente: str, contato: str, descricao: str,
                 lembrete: Optional[str] = None,
-                prioridade: str = PRIORIDADE_NORMAL) -> int:
+                prioridade: str = PRIORIDADE_NORMAL,
+                lembrete_hora: Optional[str] = None) -> int:
         """Insere uma nova solicitação (status inicial: Pendente).
 
         A data/hora é gerada automaticamente. Retorna o id criado.
@@ -469,20 +483,22 @@ class Database(ContatosMixin, AnexosMixin):
         """
         nome, contato, descricao = self._validar(nome_paciente, contato, descricao)
         lembrete = validar_lembrete(lembrete)
+        hora = validar_hora_lembrete(lembrete_hora) if lembrete else None
         prioridade = validar_prioridade(prioridade)
         cur = self._executar(
             """
             INSERT INTO solicitacoes
                 (data_hora, nome_paciente, contato, descricao, status, lembrete,
-                 prioridade)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                 prioridade, lembrete_hora)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (agora(), nome, contato, descricao, STATUS_PENDENTE, lembrete, prioridade),
+            (agora(), nome, contato, descricao, STATUS_PENDENTE, lembrete, prioridade, hora),
         )
         return int(cur.lastrowid)
 
     def atualizar(self, registro_id: int, nome_paciente: str, contato: str,
-                  descricao: str, lembrete=_MANTER, prioridade=_MANTER) -> bool:
+                  descricao: str, lembrete=_MANTER, prioridade=_MANTER,
+                  lembrete_hora=_MANTER) -> bool:
         """Edita nome, contato, descrição e (opcionalmente) a data de retorno.
 
         `lembrete`: omitido = mantém; None = remove; 'AAAA-MM-DD' = define.
@@ -497,8 +513,17 @@ class Database(ContatosMixin, AnexosMixin):
                "descricao = ?, editado_em = ?, anonimizado_em = NULL")
         params: list = [nome, contato, descricao, agora()]
         if lembrete is not _MANTER:
+            data = validar_lembrete(lembrete)
             sql += ", lembrete = ?"
-            params.append(validar_lembrete(lembrete))
+            params.append(data)
+            if not data:                      # sem data, o horário não faz sentido
+                sql += ", lembrete_hora = NULL"
+            elif lembrete_hora is not _MANTER:
+                sql += ", lembrete_hora = ?"
+                params.append(validar_hora_lembrete(lembrete_hora))
+        elif lembrete_hora is not _MANTER:
+            sql += ", lembrete_hora = ?"
+            params.append(validar_hora_lembrete(lembrete_hora))
         if prioridade is not _MANTER:
             sql += ", prioridade = ?"
             params.append(validar_prioridade(prioridade))
@@ -586,7 +611,7 @@ class Database(ContatosMixin, AnexosMixin):
         (inclusive `editado_em` e `excluido_em`)."""
         sql = (
             "SELECT id, data_hora, nome_paciente, contato, descricao, status, "
-            "editado_em, excluido_em, lembrete, prioridade, anonimizado_em "
+            "editado_em, excluido_em, lembrete, prioridade, anonimizado_em, lembrete_hora "
             "FROM solicitacoes WHERE id = ?"
         )
         if not incluir_excluidos:
@@ -595,7 +620,8 @@ class Database(ContatosMixin, AnexosMixin):
         if not linhas:
             return None
         chaves = ("id", "data_hora", "nome", "contato", "descricao", "status",
-                  "editado_em", "excluido_em", "lembrete", "prioridade", "anonimizado_em")
+                  "editado_em", "excluido_em", "lembrete", "prioridade", "anonimizado_em",
+                  "lembrete_hora")
         return dict(zip(chaves, linhas[0]))
 
     def atualizar_status(self, registro_id: int, novo_status: str) -> None:
@@ -619,7 +645,7 @@ class Database(ContatosMixin, AnexosMixin):
         try:
             if novo_status == STATUS_ATENDIDA and not self.anonimizar:
                 alterados = conn.execute(
-                    "UPDATE solicitacoes SET status = ?, lembrete = NULL WHERE excluido_em IS NULL "
+                    "UPDATE solicitacoes SET status = ?, lembrete = NULL, lembrete_hora = NULL WHERE excluido_em IS NULL "
                     f"AND status != ? AND id IN ({marcadores})",
                     (STATUS_ATENDIDA, STATUS_ATENDIDA, *lista)).rowcount
             elif novo_status == STATUS_ATENDIDA:
@@ -633,7 +659,7 @@ class Database(ContatosMixin, AnexosMixin):
                 for rid, nome, contato, descricao in linhas:
                     conn.execute(
                         "UPDATE solicitacoes SET status = ?, nome_paciente = ?, contato = '', "
-                        "descricao = ?, lembrete = NULL, anonimizado_em = ? WHERE id = ?",
+                        "descricao = ?, lembrete = NULL, lembrete_hora = NULL, anonimizado_em = ? WHERE id = ?",
                         (STATUS_ATENDIDA, lgpd.TEXTO_NOME,
                          lgpd.descricao_anonimizada(descricao, nome, contato, self.modo_descricao),
                          carimbo, rid))
@@ -670,6 +696,17 @@ class Database(ContatosMixin, AnexosMixin):
             "AND status = ? AND lembrete IS NOT NULL AND lembrete <= ?",
             (STATUS_PENDENTE, hoje),
         )[0][0])
+
+    def retornos_com_horario(self, dia: Optional[str] = None) -> list:
+        """Pendentes com retorno marcado para `dia` (padrão: hoje) COM horário:
+        [(id, 'HH:MM', nome, contato, descricao)], em ordem de horário. Alimenta o alerta."""
+        dia = validar_lembrete(dia) if dia else datetime.now().strftime("%Y-%m-%d")
+        return self._consultar(
+            "SELECT id, lembrete_hora, nome_paciente, contato, descricao FROM solicitacoes "
+            "WHERE excluido_em IS NULL AND status = ? AND lembrete = ? "
+            "AND lembrete_hora IS NOT NULL ORDER BY lembrete_hora, id",
+            (STATUS_PENDENTE, dia),
+        )
 
     def contar_urgentes(self) -> int:
         """Pendentes marcados como urgentes."""
@@ -815,7 +852,7 @@ class Database(ContatosMixin, AnexosMixin):
                 continue
             conn.execute(
                 "UPDATE solicitacoes SET status = ?, nome_paciente = ?, contato = '', "
-                "descricao = ?, lembrete = NULL, anonimizado_em = ? WHERE id = ?",
+                "descricao = ?, lembrete = NULL, lembrete_hora = NULL, anonimizado_em = ? WHERE id = ?",
                 (STATUS_ATENDIDA, lgpd.TEXTO_NOME,
                  lgpd.descricao_anonimizada(descricao, nome, contato, self.modo_descricao),
                  carimbo, rid))

@@ -102,6 +102,52 @@ def main() -> int:
     processar(app)
     passo("Novo registro: descrição visível com imagens anexadas")
 
+    # Anotações Copiáveis: a caixa cresce com o texto e volta ao mínimo; aviso em linha própria
+    altura0 = app.txt_desc.winfo_height()
+    app.txt_desc.insert("1.0", "Linha de teste com bastante texto\n" * 14)
+    app._atualizar_contador()
+    processar(app, 6)
+    assert app._altura_desc > app.ALTURA_DESC_MIN, "caixa não cresceu com o texto"
+    app.txt_desc.delete("1.0", "end")
+    app._atualizar_contador()
+    processar(app, 6)
+    assert app._altura_desc == app.ALTURA_DESC_MIN, "caixa não voltou ao mínimo"
+    app.txt_desc.insert("1.0", "11741808464")
+    app._atualizar_contador()
+    processar(app)
+    assert app.lbl_aviso_desc.winfo_ismapped(), "aviso de dados pessoais não apareceu"
+    app.txt_desc.delete("1.0", "end")
+    app._atualizar_contador()
+    processar(app)
+    assert not app.lbl_aviso_desc.winfo_ismapped(), "aviso deveria sumir"
+    passo("Anotações Copiáveis: altura acompanha o texto e aviso aparece/some")
+
+    # Retorno com horário: máscara, leitura e janela de alerta
+    app.ent_retorno.hora.insert(0, "1430")
+    app.ent_retorno.hora.event_generate("<KeyRelease>")
+    processar(app)
+    assert app.ent_retorno.hora.get() == "14:30", app.ent_retorno.hora.get()
+    try:
+        app._ler_retorno(app.ent_retorno)
+        raise AssertionError("horário sem data deveria ser recusado")
+    except ValueError:
+        pass
+    app._definir_retorno(app.ent_retorno, 1)
+    assert app._ler_retorno(app.ent_retorno)[1] == "14:30"
+    app._definir_retorno(app.ent_retorno, None)
+    assert app.ent_retorno.hora.get() == ""
+    from anotacoes.interface.mixins.pausas import DialogoRetorno
+    dr = DialogoRetorno(app, (1, "14:30", "Fulano", "8499", "Ligar de volta"), lambda _i: None)
+    processar(app)
+    assert dr.winfo_exists()
+    dr.destroy()
+    from anotacoes.interface.mixins.modelos import DialogoModelos
+    dm = DialogoModelos(app, [{"titulo": "A", "texto": "Dados:\nNome:"}], lambda _m: None)
+    processar(app)
+    assert dm._valores() == [{"titulo": "A", "texto": "Dados:\nNome:"}], dm._valores()
+    dm.destroy()
+    passo("Retorno com horário: máscara, validação, alerta e editor de modelos")
+
     # Modelos: balões compactos que se reorganizam conforme a largura
     fluxo = app._fluxo_modelos
     chips = fluxo._itens

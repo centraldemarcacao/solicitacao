@@ -5,6 +5,7 @@ Modelos de descrição: frases prontas para pedidos frequentes ("Solicita água.
 com um clique no formulário. Sem interface. Ficam em preferencias.json (`modelos_descricao`).
 """
 
+import re
 from typing import Any, List, Optional
 
 MAX_MODELOS = 10
@@ -18,6 +19,17 @@ MODELOS_PADRAO = (
     {"titulo": "Acompanhante", "texto": "Solicita acompanhante."},
     {"titulo": "Retornar ligação", "texto": "Solicita retorno de ligação."},
 )
+
+
+_DOIS_PONTOS_COLADOS = re.compile(r":(?=[^\s\d/])")
+
+
+def quebrar_campos(texto: str) -> str:
+    """Modelo de formulário gravado numa linha só ("Dados:Nome:Data:") volta a ter um campo por
+    linha. Só mexe em textos sem nenhuma quebra de linha e só em ":" colado na palavra seguinte
+    (horas como 14:30 e endereços http:// ficam como estão)."""
+    texto = texto or ""
+    return texto if "\n" in texto else _DOIS_PONTOS_COLADOS.sub(":\n", texto)
 
 
 def padrao() -> List[dict]:
@@ -36,7 +48,8 @@ def validar_modelos(dados: Any) -> List[dict]:
         titulo, texto = item.get("titulo"), item.get("texto")
         if not isinstance(titulo, str) or not isinstance(texto, str):
             continue
-        titulo, texto = " ".join(titulo.split())[:MAX_TITULO], texto.strip()[:MAX_TEXTO]
+        titulo = " ".join(titulo.split())[:MAX_TITULO]
+        texto = quebrar_campos(texto.replace("\r\n", "\n").strip())[:MAX_TEXTO].strip()
         if not titulo or not texto or titulo.lower() in vistos:
             continue
         vistos.add(titulo.lower())

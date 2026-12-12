@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 
 ALTURA_CHIP = 26         # balões dos modelos: compactos e todos do mesmo tamanho
 FONTE_CHIP = 12
+ALTURA_TEXTO = 58        # caixa de texto de cada modelo no editor (duas a três linhas)
 MARGEM_CHIP = 28         # espaço lateral dentro do balão (somado à largura do texto)
 
 
@@ -30,7 +31,7 @@ class DialogoModelos(ctk.CTkToplevel):
     def __init__(self, pai, modelos: list, ao_salvar) -> None:
         super().__init__(pai, fg_color=T.CARD)
         self._ao_salvar = ao_salvar
-        self.title("Modelos de descrição")
+        self.title("Modelos de anotação")
         self.resizable(False, False)
         centralizar(self, pai, 640, 620)
         self.transient(pai)
@@ -38,11 +39,12 @@ class DialogoModelos(ctk.CTkToplevel):
         ctk.CTkFrame(self, fg_color=T.TEAL, height=6, corner_radius=0).pack(fill="x")
         corpo = ctk.CTkFrame(self, fg_color="transparent")
         corpo.pack(fill="both", expand=True, padx=28, pady=(20, 0))
-        ctk.CTkLabel(corpo, text="Modelos de descrição", font=fonte(19, "bold"),
+        ctk.CTkLabel(corpo, text="Modelos de anotação", font=fonte(19, "bold"),
                      text_color=T.TEXTO, anchor="w").pack(anchor="w")
         alinhar_esquerda(ctk.CTkLabel(
             corpo, text=f"Frases prontas para os pedidos mais comuns (até {regras.MAX_MODELOS}). "
-                        "Aparecem como balões no formulário; arraste-os lá para mudar a ordem.",
+                        "Aparecem como balões no formulário; arraste-os lá para mudar a ordem. "
+                        "Use Enter para quebrar a linha dentro do texto.",
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=570,
         )).pack(anchor="w", pady=(4, 10))
 
@@ -75,6 +77,15 @@ class DialogoModelos(ctk.CTkToplevel):
                       command=self._restaurar).pack(side="left")
         self.bind("<Escape>", lambda _e: self.destroy())
         self._atualizar_botao_novo()
+        self._ajustar_altura()
+
+    def _ajustar_altura(self) -> None:
+        """A janela cresce com o número de modelos (cada texto ocupa algumas linhas), até o limite da tela."""
+        try:
+            alvo = min(330 + (ALTURA_TEXTO + 8) * len(self._linhas), self.winfo_screenheight() - 90)
+            self.geometry(f"640x{max(420, int(alvo))}")
+        except Exception:
+            log.debug("Não foi possível ajustar a altura da janela de modelos", exc_info=True)
 
     # --- linhas ---------------------------------------------------------
     def _nova_linha(self, titulo: str = "", texto: str = "") -> None:
@@ -84,25 +95,24 @@ class DialogoModelos(ctk.CTkToplevel):
                              border_color=T.BORDA_FORTE, text_color=T.TEXTO,
                              placeholder_text="Título", placeholder_text_color=T.PLACEHOLDER)
         ent_t.pack(side="left")
-        ent_x = ctk.CTkEntry(linha, height=38, font=fonte(14), fg_color=T.SUPERFICIE,
-                             border_color=T.BORDA_FORTE, text_color=T.TEXTO,
-                             placeholder_text="Texto que será inserido",
-                             placeholder_text_color=T.PLACEHOLDER)
+        ent_x = ctk.CTkTextbox(linha, height=ALTURA_TEXTO, font=fonte(14), wrap="word",
+                               fg_color=T.SUPERFICIE, border_width=2, border_color=T.BORDA_FORTE,
+                               text_color=T.TEXTO)
         ent_x.pack(side="left", fill="x", expand=True, padx=8)
         botao = ctk.CTkButton(linha, text="×", width=38, height=38, font=fonte(16, "bold"),
                               fg_color="transparent", text_color=T.VERMELHO,
                               border_width=2, border_color=T.BORDA_FORTE, hover_color=T.FUNDO)
-        botao.pack(side="right")
+        botao.pack(side="right", anchor="n")
         if titulo:
             ent_t.insert(0, titulo)
         if texto:
-            ent_x.insert(0, texto)
+            ent_x.insert("1.0", regras.quebrar_campos(texto))
         item = (linha, ent_t, ent_x)
         botao.configure(command=lambda i=item: self._remover(i))
         self._linhas.append(item)
 
     def _valores(self) -> list:
-        return [{"titulo": t.get(), "texto": x.get()} for _l, t, x in self._linhas]
+        return [{"titulo": t.get(), "texto": x.get("1.0", "end").strip()} for _l, t, x in self._linhas]
 
     def _recriar(self, modelos: list) -> None:
         for linha, _t, _x in self._linhas:
@@ -111,6 +121,7 @@ class DialogoModelos(ctk.CTkToplevel):
         for m in modelos:
             self._nova_linha(m["titulo"], m["texto"])
         self._atualizar_botao_novo()
+        self._ajustar_altura()
 
     def _atualizar_botao_novo(self) -> None:
         self.btn_novo.configure(
@@ -120,12 +131,14 @@ class DialogoModelos(ctk.CTkToplevel):
         if len(self._linhas) < regras.MAX_MODELOS:
             self._nova_linha()
             self._atualizar_botao_novo()
+            self._ajustar_altura()
 
     def _remover(self, item) -> None:
         if item in self._linhas:
             self._linhas.remove(item)
             item[0].destroy()
             self._atualizar_botao_novo()
+            self._ajustar_altura()
 
     def _restaurar(self) -> None:
         self._recriar(regras.padrao())
@@ -219,6 +232,7 @@ class ModelosMixin:
         self.txt_desc.delete("1.0", "end")
         self.txt_desc.insert("1.0", novo)
         self._atualizar_contador()
+        self.after(30, self._ajustar_altura_descricao)
         try:
             self.txt_desc.focus_set()
         except Exception:
