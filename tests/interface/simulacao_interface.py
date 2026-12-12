@@ -28,6 +28,7 @@ class TclError(Exception):
 
 SCREEN = {'w': 1920, 'h': 1080, 'dpi': 1.0}
 CLIP = {'texto': None}
+ALPHA_FALHA = {'on': False}
 ESCALAS = []
 METODOS_OK = {
     "pack", "pack_forget", "pack_propagate", "grid", "grid_forget", "grid_propagate",
@@ -114,7 +115,11 @@ class Widget:
     def winfo_vrootheight(self): return SCREEN.get('vh', SCREEN['h'] if 'h' in SCREEN else 1080)
     def winfo_screenheight(self): return SCREEN['h']
     def update_idletasks(self): pass
-    def attributes(self, *a): pass
+    def attributes(self, *a):
+        self._attrs = getattr(self, '_attrs', {})
+        if len(a) == 1: return self._attrs.get(a[0], 1.0)
+        if self._attrs is not None and ALPHA_FALHA.get('on') and a[0] == '-alpha': raise TclError('alpha indisponível')
+        self._attrs[a[0]] = a[1]
     def deiconify(self): self._estado = 'normal'
     def iconify(self): self._estado = 'iconic'
     def withdraw(self): self._estado = 'withdrawn'
@@ -1556,6 +1561,18 @@ app.busca_contatos.entry.text = ""; app.atualizar_contatos()
 rid_c = app.db.inserir("Teste Lgpd", "1", "x"); app._definir_status([rid_c], "Atendida")
 check(app.db.obter_contato(cid)[2] == "Maria A. Souza", "contatos: atender uma solicitação não anonimiza o caderno")
 
+# --- Ícone padrão em todas as janelas filhas
+_ico_usados = []
+import customtkinter as _ctk_i
+_orig_icone = _ctk_i.CTkToplevel.iconbitmap
+_ctk_i.CTkToplevel.iconbitmap = lambda self, p: _ico_usados.append(p)
+check(getattr(_ctk_i.CTkToplevel.__init__, "_icone_padrao", False), "ícone: o aplicativo instala o ícone padrão para as janelas filhas")
+from anotacoes.interface.widgets import instalar_icone_padrao
+instalar_icone_padrao("assets/icone.ico")
+_dlg_ico = _ctk_i.CTkToplevel(app)
+check(_ico_usados == ["assets/icone.ico"], "ícone: janela filha usa o mesmo ícone do aplicativo (não o azul do CustomTkinter)")
+_ctk_i.CTkToplevel.iconbitmap = _orig_icone; _dlg_ico.destroy()
+
 # --- Imagens anexadas (arquivos, colar, capturar tela)
 from PIL import Image as _PIL
 from anotacoes.interface import anexos as ui_anexos
@@ -1595,9 +1612,15 @@ ui_anexos.at.capturar_tela = lambda: _PIL.new("RGB", (200, 100), (5, 5, 5))
 _sel_orig = ui_anexos.SeletorDeArea
 ui_anexos.SeletorDeArea = lambda ap, img, cb: cb(img.crop((0, 0, 50, 40)))
 pc.capturar()
-check(app.state() == "withdrawn", "imagens: a janela some antes da foto")
+check(app.state() == "normal" and app.attributes("-alpha") == 0.0, "imagens: a janela fica transparente (o botão da barra de tarefas não muda)")
 app.after_calls[-1][1]()
-check(app.state() == "normal" and pc.total() == 6, "imagens: captura anexa o recorte e a janela volta")
+check(app.state() == "normal" and app.attributes("-alpha") == 1.0 and pc.total() == 6, "imagens: captura anexa o recorte e a janela volta")
+ALPHA_FALHA["on"] = True
+ui_anexos.SeletorDeArea = lambda ap, img, cb: cb(None)
+pc.capturar(); check(app.state() == "withdrawn", "imagens: sem transparência o programa é escondido (plano B)")
+app.after_calls[-1][1](); ALPHA_FALHA["on"] = False
+check(app.state() == "normal", "imagens: plano B reexibe a janela")
+ui_anexos.SeletorDeArea = lambda ap, img, cb: cb(img.crop((0, 0, 50, 40)))
 ui_anexos.SeletorDeArea = lambda ap, img, cb: cb(None)
 pc.capturar(); app.after_calls[-1][1]()
 check(app.state() == "normal" and pc.total() == 6, "imagens: captura cancelada não anexa e a janela volta")

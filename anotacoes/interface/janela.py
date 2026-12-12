@@ -41,6 +41,7 @@ from anotacoes.interface.mixins.pausas import PausasMixin
 from anotacoes.interface.mixins.primeiro_uso import PrimeiroUsoMixin
 from anotacoes.interface.mixins.resumo import ResumoMixin
 from anotacoes.interface.anexos import GaleriaImagens, PainelAnexos
+from anotacoes.interface.widgets import instalar_icone_padrao
 from anotacoes.interface.widgets import (
     CaixaBusca,
     CartaoNumero,
@@ -480,6 +481,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
 
         aplicar()
         self.after(300, aplicar)   # o CustomTkinter pode recolocar o ícone padrão ao abrir
+        instalar_icone_padrao(caminho)   # e as janelas filhas usam o mesmo ícone
 
     # ==================================================================
     # Barra lateral
