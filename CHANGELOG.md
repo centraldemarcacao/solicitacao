@@ -4,6 +4,7 @@ Formato: versão mais recente primeiro. As versões são publicadas em **Release
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
 ## 3.5.0 — Imagens anexadas
+* Janela pequena/estreita: o aviso de dados pessoais (CPF, telefone etc.) ficava cortado e sobreposto ao título "Descrição da solicitação". Agora aparece em linha própria, abaixo do título, com quebra automática, e some por completo quando não há aviso (formulário novo e edição).
 * Personalizar: a imagem escolhida vale só como **logo da barra lateral**. O ícone da janela e da barra de tarefas é sempre o do aplicativo (o `icone_personalizado.ico` de versões anteriores é ignorado e removido).
 * Ícone: na captura de tela o programa só fica transparente (não some da barra de tarefas) e todas as janelas filhas usam o mesmo ícone do aplicativo, em vez do ícone azul padrão do CustomTkinter.
 * Auditoria geral: preferência corrompida (tema com tipo errado) não trava mais a abertura; imagens com resolução gigante são recusadas antes de decodificar e fotos de celular grandes entram reduzidas (sem estourar a memória); não se anexa imagem a item já apagado.
