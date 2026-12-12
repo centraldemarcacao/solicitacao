@@ -118,9 +118,7 @@ class PaginasExtrasMixin:
         linha_desc = ctk.CTkFrame(corpo, fg_color="transparent")
         linha_desc.pack(fill="x")
         self._rotulo(linha_desc, "Descrição da solicitação", lado="left")
-        lbl_aviso = ctk.CTkLabel(linha_desc, text="", font=fonte(12, "bold"),
-                                 text_color=T.AMBAR, anchor="e")
-        lbl_aviso.pack(side="right")
+        lbl_aviso = self._criar_aviso_dados(linha_desc)
         err_retorno = self._rotulo_erro(corpo, lado="bottom")
         linha_retorno, ent_retorno = self._campo_retorno(corpo)
         linha_retorno.pack(side="bottom", fill="x", pady=(0, 0))

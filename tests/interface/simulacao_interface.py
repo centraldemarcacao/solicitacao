@@ -1706,6 +1706,12 @@ det.destroy()
 app._definir_status([novo_id], "Atendida")
 check(app.db.contar_anexos("solicitacao", novo_id) == 0, "imagens: atender apaga as imagens da solicitação")
 check(app.db.contar_anexos("contato", cid) == 9, "imagens: o caderno de contatos não é anonimizado")
+# aviso de dados pessoais: linha própria, some quando vazio
+app.txt_desc.delete("1.0", "end"); app.txt_desc.insert("1.0", "11741808464")
+app._atualizar_contador()
+check("possível" in app.lbl_aviso_desc.cget("text"), "aviso de dados pessoais: aparece ao digitar CPF")
+app.txt_desc.delete("1.0", "end"); app._atualizar_contador()
+check(app.lbl_aviso_desc.cget("text") == "", "aviso de dados pessoais: some ao limpar")
 
 RESP["v"] = True
 app._contato_atual = cid; app.excluir_contato_selecionado()

@@ -804,9 +804,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             text_color=T.TEXTO_SUAVE,
         )
         self.lbl_contador.pack(side="right")
-        self.lbl_aviso_desc = ctk.CTkLabel(linha, text="", font=fonte(12, "bold"),
-                                           text_color=T.AMBAR, anchor="e")
-        self.lbl_aviso_desc.pack(side="right", padx=(0, 12))
+        self.lbl_aviso_desc = self._criar_aviso_dados(linha)
         self._frm_modelos = ctk.CTkFrame(f, fg_color="transparent")
         self._frm_modelos.pack(fill="x", pady=(6, 0))
         self._montar_modelos()
@@ -1053,17 +1051,50 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
                                    "ramal ou e-mail.", "aviso", 6000)
         entrada.bind("<FocusOut>", ao_sair, add="+")
 
+    @staticmethod
+    def _criar_aviso_dados(linha):
+        """Rótulo do aviso de dados pessoais: fica numa linha própria, abaixo do título do
+        campo, com quebra de linha acompanhando a largura (em janela estreita não corta)."""
+        rotulo = ctk.CTkLabel(linha.master, text="", font=fonte(12, "bold"),
+                              text_color=T.AMBAR, anchor="w", wraplength=400)
+        rotulo._linha_ref = linha
+
+        def ajustar(evento=None):
+            try:
+                largura = int(getattr(evento, "width", 0) or linha.winfo_width())
+                if largura > 60:
+                    rotulo.configure(wraplength=largura - 8)
+            except Exception:
+                pass
+        linha.bind("<Configure>", ajustar, add="+")
+        return rotulo
+
+    @staticmethod
+    def _definir_aviso_dados(rotulo, texto: str) -> None:
+        """Mostra o aviso (abaixo do título) ou o esconde por completo quando vazio."""
+        try:
+            if texto:
+                rotulo.configure(text=texto)
+                if not rotulo.winfo_ismapped():
+                    rotulo.pack(fill="x", after=rotulo._linha_ref, pady=(2, 0))
+            else:
+                rotulo.configure(text="")
+                rotulo.pack_forget()
+        except Exception:
+            log.debug("Falha ao atualizar o aviso de dados pessoais", exc_info=True)
+
     def _avisar_dados_pessoais(self, txt, ent_nome, ent_contato, rotulo) -> None:
         """Aviso (sem bloquear) quando a descrição parece ter dado pessoal."""
         achados = lgpd.detectar_dados_pessoais(
             self._texto(txt), (self._texto(ent_nome), self._texto(ent_contato)))
         if not achados:
-            rotulo.configure(text="")
+            self._definir_aviso_dados(rotulo, "")
             return
         quais = ", ".join(achados[:-1]) + (" e " if len(achados) > 1 else "") + achados[-1]
-        rotulo.configure(text=f"Atenção: possível {quais} na descrição. "
-                              + ("Será removido ao atender." if self.db.anonimizar
-                                 else "Evite digitar dados pessoais aqui."))
+        self._definir_aviso_dados(
+            rotulo, f"Atenção: possível {quais} na descrição. "
+            + ("Será removido ao atender." if self.db.anonimizar
+               else "Evite digitar dados pessoais aqui."))
 
     def _atualizar_contador(self) -> None:
         tamanho = len(self._texto(self.txt_desc))
@@ -1137,7 +1168,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.painel_anexos.limpar()
         self._limpar_todos_erros()
         self._atualizar_contador()
-        self.lbl_aviso_desc.configure(text="")
+        self._definir_aviso_dados(self.lbl_aviso_desc, "")
 
     # --- Coluna lateral: resumo e últimos registros -------------------
     def _montar_lateral(self, lateral) -> None:
