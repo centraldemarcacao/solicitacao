@@ -972,14 +972,19 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
                 hora.delete(0, "end")
 
     @staticmethod
-    def _ligar_mascara_hora(entrada) -> None:
+    def _mascarar_hora(texto: str) -> str:
+        """1430 -> 14:30 (só quando são apenas números; qualquer outra coisa fica como está)."""
+        n = texto.replace(":", "")
+        if not texto or not n.isdigit() or len(n) > 4:
+            return texto
+        return n[:2] + (":" + n[2:] if len(n) > 2 else "")
+
+    @classmethod
+    def _ligar_mascara_hora(cls, entrada) -> None:
         """Digitando só números, coloca os dois pontos: 1430 -> 14:30."""
         def aplicar(_evento=None):
             texto = entrada.get()
-            n = texto.replace(":", "")
-            if not texto or not n.isdigit() or len(n) > 4:
-                return
-            novo = n[:2] + (":" + n[2:] if len(n) > 2 else "")
+            novo = cls._mascarar_hora(texto)
             if novo != texto:
                 entrada.delete(0, "end")
                 entrada.insert(0, novo)

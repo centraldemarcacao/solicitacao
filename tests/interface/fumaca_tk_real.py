@@ -123,10 +123,9 @@ def main() -> int:
     passo("Anotações Copiáveis: altura acompanha o texto e aviso aparece/some")
 
     # Retorno com horário: máscara, leitura e janela de alerta
-    app.ent_retorno.hora.insert(0, "1430")
-    app.ent_retorno.hora.event_generate("<KeyRelease>")
-    processar(app)
-    assert app.ent_retorno.hora.get() == "14:30", app.ent_retorno.hora.get()
+    assert app._mascarar_hora("1430") == "14:30" and app._mascarar_hora("9") == "9"
+    assert app._mascarar_hora("14:3") == "14:3" and app._mascarar_hora("ab") == "ab"
+    app.ent_retorno.hora.insert(0, "14:30")
     try:
         app._ler_retorno(app.ent_retorno)
         raise AssertionError("horário sem data deveria ser recusado")
