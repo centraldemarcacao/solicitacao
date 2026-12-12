@@ -1,15 +1,15 @@
 """
 identidade.py
 -------------
-Identidade visual editável dentro do programa: nome, subtítulo, logo e ícone
-da janela. Tudo fica na pasta `dados` DESTE computador, então cada computador
+Identidade visual editável dentro do programa: nome, subtítulo e logo da barra
+lateral. O ÍCONE da janela e da barra de tarefas NÃO muda: é sempre o do aplicativo. Tudo fica na pasta `dados` DESTE computador, então cada computador
 (Liga, Intesoftware...) tem a sua própria identidade, sem arquivos para mexer
 na mão e sem mexer no .exe.
 
 Arquivos em `dados/`:
   identidade.json           nome e subtítulo
   logo_personalizado.png    logo mostrado na barra lateral
-  icone_personalizado.ico   ícone da janela / barra de tarefas (gerado do logo)
+  (versões antigas gravavam icone_personalizado.ico; ele é ignorado e removido)
 
 Sem identidade.json, valem o nome e o subtítulo de fábrica (theme.NOME_PADRAO
 e theme.SUBTITULO_PADRAO).
@@ -30,7 +30,6 @@ MAX_SUBTITULO = 40
 MAX_BYTES_IMAGEM = 10 * 1024 * 1024
 MAX_PIXELS = 50_000_000
 LADO_LOGO = 512
-TAMANHOS_ICONE = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 EXTENSOES = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".ico")
 
 
@@ -66,9 +65,12 @@ class Identidade:
         c = self._caminho(ARQ_LOGO)
         return c if os.path.isfile(c) else None
 
-    def caminho_icone(self) -> Optional[str]:
-        c = self._caminho(ARQ_ICONE)
-        return c if os.path.isfile(c) else None
+    def _remover_icone_antigo(self) -> None:
+        """Versões anteriores trocavam também o ícone da janela; agora ele é sempre o padrão."""
+        try:
+            os.remove(self._caminho(ARQ_ICONE))
+        except OSError:
+            pass
 
     # --- textos --------------------------------------------------------------
     def carregar(self) -> Optional[Tuple[str, str]]:
@@ -90,13 +92,14 @@ class Identidade:
 
     def aplicar(self) -> None:
         """Coloca a identidade em uso (theme.NOME_INSTITUICAO / SUBTITULO)."""
+        self._remover_icone_antigo()
         textos = self.carregar()
         if textos:
             T.NOME_INSTITUICAO, T.SUBTITULO = textos
 
     # --- logo e ícone -------------------------------------------------------
     def definir_logo(self, origem: str) -> None:
-        """Importa uma imagem: gera o logo (PNG) e o ícone da janela (ICO).
+        """Importa uma imagem para o logo da barra lateral (PNG). O ícone da janela não muda.
         Lança ValueError com mensagem em português se a imagem não servir."""
         from PIL import Image, ImageOps
 
@@ -116,14 +119,10 @@ class Identidade:
 
         logo = img.copy()
         logo.thumbnail((LADO_LOGO, LADO_LOGO))
-        lado = max(img.size)
-        quadrado = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
-        quadrado.paste(img, ((lado - img.width) // 2, (lado - img.height) // 2))
-        quadrado = quadrado.resize((256, 256))
 
         os.makedirs(self.pasta, exist_ok=True)
         _gravar_imagem(self._caminho(ARQ_LOGO), logo, "PNG")
-        _gravar_imagem(self._caminho(ARQ_ICONE), quadrado, "ICO", sizes=TAMANHOS_ICONE)
+        self._remover_icone_antigo()
 
     def remover_logo(self) -> None:
         for nome in (ARQ_LOGO, ARQ_ICONE):

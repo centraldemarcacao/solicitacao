@@ -468,8 +468,9 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.atualizar_tudo()
 
     def _aplicar_icone_janela(self) -> None:
-        """Ícone da janela: o personalizado (dados/) ou o icone.ico do pacote."""
-        caminho = self._identidade.caminho_icone() or localizar_arquivo("icone.ico")
+        """Ícone da janela e da barra de tarefas: SEMPRE o icone.ico do aplicativo. A personalização
+        (Personalizar) troca só o logo da barra lateral, nunca este ícone."""
+        caminho = localizar_arquivo("icone.ico")
         if not caminho:
             return
 

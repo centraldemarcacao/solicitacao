@@ -41,7 +41,7 @@ Se existir uma pasta `dados` antiga ao lado do `.exe`, ela é copiada para lá n
 | `anotacoes_hospitalares.db` | Registros (SQLite em modo WAL; pode haver `-wal` e `-shm` ao lado enquanto o programa está aberto). |
 | `backups/` | Cópias automáticas (1 por dia, 14 guardadas) e manuais. |
 | `preferencias.json` | Tema, tamanho da janela, filtros e ordenação. |
-| `identidade.json`, `logo_personalizado.png`, `icone_personalizado.ico` | Nome, logo e ícone personalizados. |
+| `identidade.json`, `logo_personalizado.png` | Nome e logo da barra lateral personalizados (o ícone da janela não muda). |
 | `configuracao.json` | (opcional, da TI) pasta de atualização/certificados; pode ficar ao lado do `.exe`. |
 | `ca-extra.pem` | Certificados importados pelo diagnóstico. |
 | `erros.log` (+ `.1` a `.3`) | Registro de falhas e avisos, com rotação (512 KB por arquivo). Veja `nucleo/registro_log.py`. |

@@ -950,7 +950,7 @@ sys.modules["tkinter.filedialog"].CAMINHO["abrir"] = imagem_teste
 dlg._escolher_imagem(); dlg._salvar()
 check(dlg.resultado and dlg.dead, "personalizar: salvar fecha a janela com sucesso")
 check(app._identidade.carregar() == ("Intesoftware Desenvolvimento", "Anotações de clientes"), "personalizar: textos gravados na pasta de dados")
-check(app._identidade.caminho_logo() and app._identidade.caminho_icone(), "personalizar: logo e ícone gerados")
+check(app._identidade.caminho_logo() and not os.path.exists(os.path.join(app._identidade.pasta, "icone_personalizado.ico")), "personalizar: só o logo é gerado (o ícone da janela não é personalizado)")
 
 # o botão do menu: reflete na hora (título, barra lateral, ícone)
 RESULTADO_DLG = {"v": True}
@@ -963,7 +963,7 @@ check(app._title == "Intesoftware Desenvolvimento — Anotações de clientes", 
 check(app.lbl_marca_nome.cget("text") == "Intesoftware Desenvolvimento", "personalizar: nome da barra lateral atualizado")
 check(app.lbl_marca_sub.cget("text") == "Anotações de clientes", "personalizar: subtítulo atualizado")
 check(app._marca is not marca_antiga and marca_antiga.dead, "personalizar: marca antiga substituída (sem sobras)")
-check(icones and icones[0].endswith("icone_personalizado.ico"), "personalizar: ícone da janela trocado")
+check(icones and all("personalizado" not in c for c in icones) and icones[0].endswith("icone.ico"), "personalizar: o ícone da janela continua sendo o do aplicativo (icone.ico)")
 check("Identidade atualizada" in app.toast._rotulo.cget("text"), "personalizar: confirmação")
 check(app._marca.pack_kw.get("before") is app._separador_marca, "personalizar: marca nova é inserida ACIMA do separador (pack before=)")
 
