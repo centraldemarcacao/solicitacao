@@ -15,7 +15,6 @@ from anotacoes import theme as T
 from anotacoes.interface.icons import icone
 from anotacoes.interface.widgets import FluxoBotoes, alinhar_esquerda, centralizar, fonte
 from anotacoes.nucleo import modelos as regras
-from anotacoes.nucleo.database import MAX_DESCRICAO
 
 log = logging.getLogger(__name__)
 

@@ -18,7 +18,7 @@ entregue como um único `.exe` que se atualiza sozinho.
 * **Contatos ativos**: caderno das ligações e do WhatsApp com os pacientes em acompanhamento (nome, CPF, telefone, observação e histórico).
 * **Anonimização (LGPD)**: ao marcar como *Atendida*, nome, contato e dados pessoais da descrição são apagados de forma irreversível (veja `docs/LGPD.md`).
 * **Sem nuvem**: nenhum dado sai do computador (sem Supabase nem contas).
-* **Alertas de pausa**: avisos às 14:40 (NR 17), 17:00 (lanche) e 18:10 (NR 17); horários editáveis e liga/desliga no sino do menu (Ctrl + L).
+* **Alertas de pausa**: avisos às 14:40 (NR 17), 17:00 (lanche) e 18:10 (NR 17); horários editáveis e liga/desliga no sino do menu (Ctrl + L). O aviso de retorno agendado (data + horário) fica sempre ativo.
 * **Segurança (opcional)**: PIN/senha, bloqueio por inatividade (Ctrl + B bloqueia na hora) e backups criptografados (AES-256). Veja `docs/personalizar-e-seguranca.md`.
 * **Iniciar com o Windows**, minimizado, para os alertas de pausa não dependerem de abrir o programa.
 * **Configurações** (engrenagem do menu, Ctrl + ,): segurança e **diagnóstico** (versão, pastas e verificação de certificados e das origens de atualização).
