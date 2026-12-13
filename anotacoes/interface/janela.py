@@ -77,6 +77,7 @@ from anotacoes.nucleo.database import (
 from anotacoes.nucleo.identidade import Identidade, titulo_completo
 from anotacoes.nucleo.preferencias import Preferencias
 from anotacoes.nucleo.prazos import MAX_PRAZOS, PRAZOS_PADRAO, interpretar_prazos, rotulo_prazo
+from anotacoes.nucleo.anexos import formatar_tamanho
 from anotacoes.nucleo.pausas import interpretar_horario
 from anotacoes.nucleo.util import (
     DIAS,
@@ -151,6 +152,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self._total_exibido = 0
         self._registros_exibidos = []
         self._ordem = ("data_hora", True)   # (coluna, decrescente)
+        self._horas_retorno = {}            # {id: "HH:MM"} dos retornos com horário
         self._total_lixeira = 0
 
         try:
@@ -198,11 +200,17 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self._iniciar_seguranca()
 
         # Rotina de abertura: limpa a lixeira antiga e garante o backup do dia.
-        aviso_inicial = None
+        aviso_inicial, tipo_aviso = None, "erro"
         try:
             self.db.limpar_lixeira_antiga()
             self.db.sanitizar_backups()      # LGPD: backups antigos sem dados de atendidos
             self.db.backup_automatico()
+            usado = self.db.tamanho_backups()
+            if usado > 0.8 * self.db.limite_backups_bytes:
+                tipo_aviso = "aviso"
+                aviso_inicial = (
+                    f"Os backups já ocupam {formatar_tamanho(usado)}. Os mais antigos serão "
+                    "apagados sozinhos ao passar do limite; copie a pasta de backups se quiser guardá-los.")
         except Exception as exc:
             aviso_inicial = f"Não foi possível criar o backup automático: {exc}"
 
@@ -216,7 +224,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.atualizar_tudo()
         self._atualizar_relogio()
         if aviso_inicial:
-            self.toast.mostrar(aviso_inicial, "erro", 8000)
+            self.toast.mostrar(aviso_inicial, tipo_aviso, 8000)
         self._iniciar_atualizacao()
         self._iniciar_pausas()
         self._iniciar_bloqueio()
@@ -1446,7 +1454,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             [("urgente", "Urg.", 50, False), ("data_hora", "Data/Hora", 135, False),
              ("nome", "Nome", 160, False),
              ("contato", "Contato", 130, False), ("descricao", "Descrição", 220, True),
-             ("retorno", "Retorno", 120, False), ("status", "Status", 95, False)],
+             ("retorno", "Retorno", 150, False), ("status", "Status", 95, False)],
             self._px,
             ao_selecionar=self._atualizar_rodape,
             ao_duplo_clique=lambda _iid: self.ver_detalhes(),
@@ -1499,7 +1507,9 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
     def _ordenar_registros(self, registros: list) -> list:
         coluna, decrescente = self._ordem
         if coluna == "retorno":   # sem retorno sempre no fim, em qualquer sentido
-            com = sorted((r for r in registros if r[6]), key=lambda r: r[6], reverse=decrescente)
+            horas = self._horas_retorno
+            com = sorted((r for r in registros if r[6]),
+                         key=lambda r: (r[6], horas.get(r[0], "24:00")), reverse=decrescente)
             return com + [r for r in registros if not r[6]]
         chaves = {
             "data_hora": lambda r: r[1], "urgente": lambda r: r[7] == PRIORIDADE_URGENTE,
@@ -1533,6 +1543,7 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
             return  # interface ainda em construção
 
         texto, status, so_retornos, desde, so_urgentes = self._filtros_atuais()
+        self._horas_retorno = self.db.horas_de_retorno()
         registros = self._ordenar_registros(
             self.db.listar(texto, status, desde=desde, so_retornos=so_retornos,
                            so_urgentes=so_urgentes))
@@ -1541,7 +1552,8 @@ class App(ResumoMixin, AtalhosMixin, ExportacaoMixin, AtualizacaoMixin,
         self.tabela.preencher([
             (str(rid), ("URG" if prio == PRIORIDADE_URGENTE else "",
                         formatar_data(data_hora), exibir_nome(nome), contato,
-                        " ".join(descricao.split()), rotulo_retorno(lemb, st), st),
+                        " ".join(descricao.split()), rotulo_retorno(lemb, st, hora=self._horas_retorno.get(rid)),
+                        st),
              self._tag_registro(st, lemb))
             for rid, data_hora, nome, contato, descricao, st, lemb, prio in registros
         ])

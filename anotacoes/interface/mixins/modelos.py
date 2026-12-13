@@ -25,6 +25,63 @@ ALTURA_TEXTO = 58        # caixa de texto de cada modelo no editor (duas a três
 MARGEM_CHIP = 28         # espaço lateral dentro do balão (somado à largura do texto)
 
 
+class DialogoCamposModelo(ctk.CTkToplevel):
+    """Pergunta o valor de cada {campo} do modelo antes de inserir. `ao_confirmar(valores)`."""
+
+    def __init__(self, pai, titulo: str, campos: list, ao_confirmar) -> None:
+        super().__init__(pai, fg_color=T.CARD)
+        self._ao_confirmar = ao_confirmar
+        self._campos = campos
+        self.title(titulo)
+        self.resizable(False, False)
+        centralizar(self, pai, 460, 190 + 74 * len(campos))
+        self.transient(pai)
+        ctk.CTkFrame(self, fg_color=T.TEAL, height=6, corner_radius=0).pack(fill="x")
+        corpo = ctk.CTkFrame(self, fg_color="transparent")
+        corpo.pack(fill="both", expand=True, padx=28, pady=(18, 0))
+        ctk.CTkLabel(corpo, text=titulo, font=fonte(18, "bold"), text_color=T.TEXTO,
+                     anchor="w").pack(anchor="w")
+        alinhar_esquerda(ctk.CTkLabel(
+            corpo, text="Preencha os campos (pode deixar em branco).", font=fonte(13),
+            text_color=T.TEXTO_SUAVE, anchor="w")).pack(anchor="w", pady=(2, 8))
+        self._entradas = {}
+        for campo in campos:
+            alinhar_esquerda(ctk.CTkLabel(
+                corpo, text=campo[:1].upper() + campo[1:], font=fonte(13, "bold"),
+                text_color=T.TEXTO, anchor="w")).pack(anchor="w", pady=(6, 2))
+            ent = ctk.CTkEntry(corpo, height=36, font=fonte(14), fg_color=T.SUPERFICIE,
+                               border_color=T.BORDA_FORTE, text_color=T.TEXTO)
+            ent.pack(fill="x")
+            inicial = regras.valor_inicial(campo)
+            if inicial:
+                ent.insert(0, inicial)
+            ent.bind("<Return>", lambda _e: self._confirmar())
+            self._entradas[campo] = ent
+        botoes = ctk.CTkFrame(self, fg_color="transparent")
+        botoes.pack(fill="x", padx=28, pady=18)
+        ctk.CTkButton(botoes, text="Inserir", width=110, height=40, font=fonte(14, "bold"),
+                      fg_color=T.TEAL, hover_color=T.TEAL_ESCURO, text_color=T.SOBRE_COR,
+                      command=self._confirmar).pack(side="right")
+        ctk.CTkButton(botoes, text="Cancelar", width=110, height=40, font=fonte(14, "bold"),
+                      fg_color="transparent", text_color=T.TEXTO, border_width=2,
+                      border_color=T.BORDA_FORTE, hover_color=T.FUNDO,
+                      command=self.destroy).pack(side="right", padx=(0, 10))
+        self.bind("<Escape>", lambda _e: self.destroy())
+        try:
+            primeiro = next(iter(self._entradas.values()))
+            self.after(80, primeiro.focus_set)
+        except Exception:
+            log.debug("Falha ignorada ao focar o primeiro campo", exc_info=True)
+
+    def valores(self) -> dict:
+        return {campo: ent.get().strip() for campo, ent in self._entradas.items()}
+
+    def _confirmar(self) -> None:
+        valores = self.valores()
+        self.destroy()
+        self._ao_confirmar(valores)
+
+
 class DialogoModelos(ctk.CTkToplevel):
     """Editar, adicionar e remover modelos. `ao_salvar(lista)`."""
 
@@ -44,7 +101,8 @@ class DialogoModelos(ctk.CTkToplevel):
         alinhar_esquerda(ctk.CTkLabel(
             corpo, text=f"Frases prontas para os pedidos mais comuns (até {regras.MAX_MODELOS}). "
                         "Aparecem como balões no formulário; arraste-os lá para mudar a ordem. "
-                        "Use Enter para quebrar a linha dentro do texto.",
+                        "Use Enter para quebrar a linha. Escreva {nome} (entre chaves) onde "
+                        "quiser um espaço para preencher: ao clicar no balão, o programa pergunta.",
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=570,
         )).pack(anchor="w", pady=(4, 10))
 
@@ -182,7 +240,7 @@ class ModelosMixin:
         for indice, m in enumerate(self.prefs.modelos_descricao):
             chip, partes = self._criar_chip(fluxo, m["titulo"])
             fluxo.adicionar(chip, movel=True, chave=indice, partes=partes,
-                            ao_clicar=lambda t=m["texto"]: self._usar_modelo(t))
+                            ao_clicar=lambda t=m["texto"], n=m["titulo"]: self._usar_modelo(t, n))
         fluxo.adicionar(ctk.CTkButton(
             fluxo, text="Editar", height=ALTURA_CHIP, corner_radius=ALTURA_CHIP // 2,
             width=self._largura_texto("Editar", "normal") + MARGEM_CHIP + 16,
@@ -224,7 +282,16 @@ class ModelosMixin:
         if ajustar is not None:
             self.after(60, ajustar)
 
-    def _usar_modelo(self, texto: str) -> None:
+    def _usar_modelo(self, texto: str, titulo: str = "Modelo") -> None:
+        campos = regras.campos_do_modelo(texto)
+        if campos:
+            DialogoCamposModelo(
+                self, titulo, campos,
+                lambda valores: self._inserir_modelo(regras.preencher_modelo(texto, valores)))
+            return
+        self._inserir_modelo(texto)
+
+    def _inserir_modelo(self, texto: str) -> None:
         novo = regras.texto_com_modelo(self._texto(self.txt_desc), texto, MAX_DESCRICAO)
         if novo is None:
             self.toast.mostrar(f"O texto passaria de {MAX_DESCRICAO} caracteres.", "aviso")
@@ -236,7 +303,7 @@ class ModelosMixin:
         try:
             self.txt_desc.focus_set()
         except Exception:
-            log.debug("Falha ignorada em _usar_modelo()", exc_info=True)
+            log.debug("Falha ignorada em _inserir_modelo()", exc_info=True)
 
     def gerenciar_modelos(self) -> None:
         DialogoModelos(self, self.prefs.modelos_descricao, self._salvar_modelos)

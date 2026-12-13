@@ -6,6 +6,7 @@ com um clique no formulário. Sem interface. Ficam em preferencias.json (`modelo
 """
 
 import re
+from datetime import datetime
 from typing import Any, List, Optional
 
 MAX_MODELOS = 10
@@ -30,6 +31,35 @@ def quebrar_campos(texto: str) -> str:
     (horas como 14:30 e endereços http:// ficam como estão)."""
     texto = texto or ""
     return texto if "\n" in texto else _DOIS_PONTOS_COLADOS.sub(":\n", texto)
+
+
+_CAMPO = re.compile(r"\{([^{}\n]{1,30})\}")
+
+
+def campos_do_modelo(texto: str) -> List[str]:
+    """Nomes dos {campos} do modelo, sem repetir e na ordem em que aparecem."""
+    vistos: List[str] = []
+    for achado in _CAMPO.findall(texto or ""):
+        nome = achado.strip()
+        if nome and nome not in vistos:
+            vistos.append(nome)
+    return vistos
+
+
+def valor_inicial(campo: str, agora: Optional[datetime] = None) -> str:
+    """Sugestão para campos conhecidos: {data} e {hora} já vêm preenchidos (pode editar)."""
+    agora = agora or datetime.now()
+    chave = campo.strip().lower()
+    if chave == "data":
+        return agora.strftime("%d/%m/%Y")
+    if chave == "hora":
+        return agora.strftime("%H:%M")
+    return ""
+
+
+def preencher_modelo(texto: str, valores: dict) -> str:
+    """Troca cada {campo} pelo valor informado (vazio se não houver)."""
+    return _CAMPO.sub(lambda m: (valores.get(m.group(1).strip()) or "").strip(), texto or "")
 
 
 def padrao() -> List[dict]:

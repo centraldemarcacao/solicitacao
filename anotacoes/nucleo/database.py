@@ -54,6 +54,8 @@ MAX_DESCRICAO = 2000
 DIAS_LIXEIRA = 30        # dias que um registro excluído fica na lixeira
 BACKUPS_MANTER = 14      # quantidade de backups "backup_*.db" guardados
 SEGURANCA_MANTER = 5     # cópias "antes_da_restauracao_*.db" guardadas
+BACKUPS_LIMITE_MB = 500   # tamanho total máximo dos backups diários (as imagens pesam)
+BACKUPS_MINIMO = 3        # a poda por tamanho nunca deixa menos que isto
 PREFIXOS_BACKUP = ("backup_", "antes_da_restauracao_")
 EXTENSOES_BACKUP = (".db", seguranca.EXTENSAO_CRIPTOGRAFADO)
 FORMATO_DATA = "%Y-%m-%d %H:%M:%S"
@@ -697,6 +699,13 @@ class Database(ContatosMixin, AnexosMixin):
             (STATUS_PENDENTE, hoje),
         )[0][0])
 
+    def horas_de_retorno(self) -> dict:
+        """{id: 'HH:MM'} das solicitações ativas com horário de retorno (uma consulta só,
+        para o Histórico e o Resumo)."""
+        return {int(i): h for i, h in self._consultar(
+            "SELECT id, lembrete_hora FROM solicitacoes "
+            "WHERE excluido_em IS NULL AND lembrete_hora IS NOT NULL")}
+
     def retornos_com_horario(self, dia: Optional[str] = None) -> list:
         """Pendentes com retorno marcado para `dia` (padrão: hoje) COM horário:
         [(id, 'HH:MM', nome, contato, descricao)], em ordem de horário. Alimenta o alerta."""
@@ -1120,6 +1129,51 @@ class Database(ContatosMixin, AnexosMixin):
                     os.remove(caminho)
                 except OSError:
                     log.debug("Falha ignorada em _aplicar_rotacao()", exc_info=True)
+        self._aplicar_limite_de_tamanho()
+
+    limite_backups_bytes = BACKUPS_LIMITE_MB * 1024 * 1024
+
+    def tamanho_backups(self) -> int:
+        """Bytes ocupados por todos os backups da pasta."""
+        total = 0
+        for nome in os.listdir(self.pasta_backups()):
+            if nome.startswith(PREFIXOS_BACKUP) and nome.endswith(EXTENSOES_BACKUP):
+                try:
+                    total += os.path.getsize(os.path.join(self.pasta_backups(), nome))
+                except OSError:
+                    continue
+        return total
+
+    def _aplicar_limite_de_tamanho(self) -> int:
+        """Com imagens anexadas, 14 cópias podem ocupar muito disco: apaga os backups diários
+        mais antigos até caber no limite, mas sempre mantém os `BACKUPS_MINIMO` mais recentes.
+        Retorna quantos apagou."""
+        pasta = self.pasta_backups()
+        diarios = []
+        for nome in os.listdir(pasta):
+            if nome.startswith("backup_") and nome.endswith(EXTENSOES_BACKUP):
+                caminho = os.path.join(pasta, nome)
+                try:
+                    diarios.append((os.path.getmtime(caminho), nome, caminho,
+                                    os.path.getsize(caminho)))
+                except OSError:
+                    continue
+        diarios.sort(reverse=True)                        # mais recentes primeiro
+        total = self.tamanho_backups()
+        apagados = 0
+        while len(diarios) > BACKUPS_MINIMO and total > self.limite_backups_bytes:
+            _m, _n, caminho, tamanho = diarios.pop()      # o mais antigo
+            try:
+                os.remove(caminho)
+            except OSError:
+                log.debug("Falha ignorada em _aplicar_limite_de_tamanho()", exc_info=True)
+                break
+            total -= tamanho
+            apagados += 1
+        if apagados:
+            log.info("Backups antigos apagados para respeitar o limite de %d MB: %d.",
+                     self.limite_backups_bytes // (1024 * 1024), apagados)
+        return apagados
 
     @staticmethod
     def _abrir_somente_leitura(caminho: str) -> sqlite3.Connection:

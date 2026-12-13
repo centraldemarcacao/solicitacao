@@ -103,5 +103,69 @@ class TestQuebrasDeLinhaDosModelos(unittest.TestCase):
         self.assertEqual([m["texto"] for m in r], ["Dados:\nNome:", "X:\nY:"])
 
 
+class TestLimiteDeTamanhoDosBackups(unittest.TestCase):
+    def setUp(self):
+        self.pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(self.pasta.cleanup)
+        self.db = Database(os.path.join(self.pasta.name, "t.db"))
+
+    def _criar(self, dia, tamanho):
+        caminho = os.path.join(self.db.pasta_backups(), f"backup_2026-11-{dia:02d}.db")
+        with open(caminho, "wb") as f:
+            f.write(b"x" * tamanho)
+        os.utime(caminho, (1_700_000_000 + dia * 86400,) * 2)
+        return caminho
+
+    def test_apaga_os_mais_antigos_ate_caber_e_mantem_o_minimo(self):
+        self.db.limite_backups_bytes = 4500
+        arquivos = [self._criar(d, 1000) for d in range(1, 7)]       # 6 mil bytes
+        apagados = self.db._aplicar_limite_de_tamanho()
+        restantes = [a for a in arquivos if os.path.exists(a)]
+        self.assertEqual(apagados, 2)                      # 6000 -> 4000 (cabe em 4500)
+        self.assertEqual(restantes, arquivos[2:])          # ficam os mais recentes
+
+    def test_nunca_deixa_menos_que_o_minimo(self):
+        self.db.limite_backups_bytes = 10
+        arquivos = [self._criar(d, 1000) for d in range(1, 6)]
+        self.db._aplicar_limite_de_tamanho()
+        self.assertEqual([a for a in arquivos if os.path.exists(a)], arquivos[-3:])
+
+    def test_dentro_do_limite_nao_apaga(self):
+        arquivos = [self._criar(d, 1000) for d in range(1, 6)]
+        self.assertEqual(self.db._aplicar_limite_de_tamanho(), 0)
+        self.assertTrue(all(os.path.exists(a) for a in arquivos))
+        self.assertEqual(self.db.tamanho_backups(), 5000)
+
+    def test_fazer_backup_aplica_o_limite(self):
+        self.db.limite_backups_bytes = 1
+        for d in range(1, 6):
+            self._criar(d, 100)
+        self.db.fazer_backup()
+        nomes = [n for n in os.listdir(self.db.pasta_backups()) if n.startswith("backup_")]
+        self.assertEqual(len(nomes), 3)
+
+
+class TestModelosComCampos(unittest.TestCase):
+    def test_campos_unicos_e_em_ordem(self):
+        self.assertEqual(regras.campos_do_modelo("Ligar para {nome} em {data}. {nome}, ok? {}"),
+                         ["nome", "data"])
+        self.assertEqual(regras.campos_do_modelo("Sem campos."), [])
+
+    def test_preencher(self):
+        texto = "Paciente {nome}, retorno {data}{obs}."
+        self.assertEqual(regras.preencher_modelo(texto, {"nome": " Ana ", "data": "01/02"}),
+                         "Paciente Ana, retorno 01/02.")
+
+    def test_valores_iniciais(self):
+        agora = datetime(2026, 12, 12, 9, 5)
+        self.assertEqual(regras.valor_inicial("Data", agora), "12/12/2026")
+        self.assertEqual(regras.valor_inicial("hora", agora), "09:05")
+        self.assertEqual(regras.valor_inicial("nome", agora), "")
+
+    def test_modelo_com_campo_passa_pela_validacao(self):
+        r = regras.validar_modelos([{"titulo": "T", "texto": "Ligar para {nome}"}])
+        self.assertEqual(r[0]["texto"], "Ligar para {nome}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -110,19 +110,23 @@ def situacao_retorno(iso: "str | None", status: str, hoje: "date | None" = None)
     return "atrasado" if iso < hoje else "hoje" if iso == hoje else "futuro"
 
 
-def rotulo_retorno(iso: "str | None", status: str, hoje: "date | None" = None) -> str:
-    """Texto curto para a coluna 'Retorno' da tabela."""
+def rotulo_retorno(iso: "str | None", status: str, hoje: "date | None" = None,
+                   hora: "str | None" = None) -> str:
+    """Texto curto para a coluna 'Retorno' da tabela (com o horário, quando houver e o
+    retorno ainda for uma pendência)."""
     if not iso:
         return ""
     hoje = hoje or date.today()
     situacao = situacao_retorno(iso, status, hoje)
     if situacao == "atrasado":
-        return "Atrasado " + formatar_lembrete(iso)[:5]
-    if situacao == "hoje":
-        return "Hoje"
-    if situacao == "futuro" and iso == (hoje + timedelta(days=1)).isoformat():
-        return "Amanhã"
-    return formatar_lembrete(iso)
+        texto = "Atrasado " + formatar_lembrete(iso)[:5]
+    elif situacao == "hoje":
+        texto = "Hoje"
+    elif situacao == "futuro" and iso == (hoje + timedelta(days=1)).isoformat():
+        texto = "Amanhã"
+    else:
+        return formatar_lembrete(iso)
+    return f"{texto} {hora}" if hora else texto
 
 
 def inicio_do_periodo(nome: str, hoje: "date | None" = None) -> "str | None":

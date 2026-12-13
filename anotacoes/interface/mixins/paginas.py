@@ -443,6 +443,9 @@ class PaginasExtrasMixin:
         self.lbl_info_backup.configure(
             text=(f"Uma cópia é feita automaticamente ao abrir e ao fechar o programa "
                   f"(últimas {BACKUPS_MANTER} guardadas).  Pasta: {self.db.pasta_backups()}\n"
+                  f"Ocupam {formatar_tamanho(self.db.tamanho_backups())} "
+                  f"(limite de {self.db.limite_backups_bytes // (1024 * 1024)} MB: os mais antigos "
+                  "saem sozinhos, mantendo sempre os 3 mais recentes).\n"
                   "Dica: de vez em quando, copie a pasta de backups para um pendrive ou outro local."
                   + ("\nBackups .dbx são criptografados: só abrem com a senha usada ao criá-los."
                      if any(i.get("criptografado") for i in itens) else ""))
