@@ -40,6 +40,9 @@ METODOS_OK = {
     "wait_window", "mainloop", "configure", "config", "cget", "_get_window_scaling",
 }
 
+CLASS_BINDS = {}
+
+
 class Widget:
     CTK = False
     ALLOWED = None          # None = qualquer parâmetro
@@ -84,6 +87,8 @@ class Widget:
     def focus_force(self): pass
     def bind(self, seq=None, fn=None, add=None):
         self.binds.setdefault(seq, []).append(fn)
+    def bind_class(self, classe, seq=None, fn=None, add=None):
+        CLASS_BINDS.setdefault((classe, seq), []).append(fn)
     def after(self, ms, fn=None, *a):
         self.after_calls.append((ms, fn)); return f"after{len(self.after_calls)}"
     def after_cancel(self, i): pass
@@ -163,7 +168,7 @@ ENTRY = kws("width","height","corner_radius","border_width","bg_color","fg_color
             "text_color","placeholder_text_color","textvariable","placeholder_text","font","state","show")
 TEXTBOX = kws("width","height","corner_radius","border_width","border_spacing","bg_color","fg_color",
               "border_color","text_color","scrollbar_button_color","scrollbar_button_hover_color",
-              "font","activate_scrollbars","wrap","state")
+              "font","activate_scrollbars","wrap","state","undo")
 SEGMENT = kws("width","height","corner_radius","border_width","bg_color","fg_color","selected_color",
               "selected_hover_color","unselected_color","unselected_hover_color","text_color",
               "text_color_disabled","background_corner_colors","font","values","variable",
@@ -686,34 +691,34 @@ def achar(w, tipo, acc=None):
     for k in w.kids: achar(k, tipo, acc)
     return acc
 ents = achar(dlg, "CTkEntry")
-check(len(ents) == 4, "edição tem Contato, Nome, Retorno e horário")
-ents[0].text = "999"; ents[1].text = "Nome Editado"; ents[2].text = ""; ents[2].insert(0, amanha.strftime("%d/%m/%Y"))
+check(len(ents) == 5, "edição tem Contato, CPF, Nome, Retorno e horário")
+ents[0].text = "999"; ents[2].text = "Nome Editado"; ents[3].text = ""; ents[3].insert(0, amanha.strftime("%d/%m/%Y"))
 salvar = next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações")
 salvar.invoke()
 reg = app.db.obter(rid)
 check(reg[2] == "Nome Editado" and reg[6] == amanha.isoformat(), "edição grava nome e novo retorno")
 app.editar_registro(rid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
-ents[2].text = ""
+ents[3].text = ""
 next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
 check(app.db.obter(rid)[6] is None, "limpar o campo remove o retorno")
 # horário do retorno
 app.editar_registro(rid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
-ents[2].text = ""; ents[2].insert(0, amanha.strftime("%d/%m/%Y")); ents[3].text = ""; ents[3].insert(0, "1430")
+ents[3].text = ""; ents[3].insert(0, amanha.strftime("%d/%m/%Y")); ents[4].text = ""; ents[4].insert(0, "1430")
 next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
 check(app.db.obter_detalhado(rid)["lembrete_hora"] == "14:30", "edição grava o horário do retorno (1430 -> 14:30)")
 check("às 14:30" in app._texto_retorno(app.db.obter_detalhado(rid)), "detalhes mostram o horário")
 app.editar_registro(rid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
-check(ents[3].text == "14:30", "edição mostra o horário atual")
-ents[2].text = ""; ents[3].text = "10:00"
+check(ents[4].text == "14:30", "edição mostra o horário atual")
+ents[3].text = ""; ents[4].text = "10:00"
 next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
 check(app.db.obter_detalhado(rid)["lembrete_hora"] == "14:30", "horário sem data é recusado (nada gravado)")
 app.editar_registro(rid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
-ents[2].text = ""; ents[3].text = ""
+ents[3].text = ""; ents[4].text = ""
 next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
 check(app.db.obter_detalhado(rid)["lembrete_hora"] is None and app.db.obter(rid)[6] is None, "limpar data e horário remove o retorno")
 # retorno já vencido preservado na edição sem mexer na data
 vid = conn_ids[0]; app.editar_registro(vid); dlg = app.kids[-1]; ents = achar(dlg, "CTkEntry")
-check(ents[2].text == (hoje - timedelta(days=2)).strftime("%d/%m/%Y"), "edição mostra o retorno atual")
+check(ents[3].text == (hoje - timedelta(days=2)).strftime("%d/%m/%Y"), "edição mostra o retorno atual")
 next(b for b in achar(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
 check(app.db.obter(vid)[6] == (hoje - timedelta(days=2)).isoformat(), "salvar sem mexer mantém retorno já vencido")
 # limpeza (não interfere nos testes seguintes)
@@ -741,8 +746,9 @@ app.atualizar_tudo()
 
 # --- v2.5.1: ordem do Tab e itens do menu ---
 def tab(campo, seq="<Tab>"): return campo.binds[seq][-1](None)
-for campo in (app.ent_contato, app.ent_nome, app.txt_desc, app.ent_retorno): campo.focused = False
-check(tab(app.ent_contato) == "break" and app.ent_nome.focused, "Tab: Contato -> Nome")
+for campo in (app.ent_contato, app.ent_cpf, app.ent_nome, app.txt_desc, app.ent_retorno): campo.focused = False
+check(tab(app.ent_contato) == "break" and app.ent_cpf.focused, "Tab: Contato -> CPF")
+check(tab(app.ent_cpf) == "break" and app.ent_nome.focused, "Tab: CPF -> Nome")
 check(tab(app.ent_nome) == "break" and app.txt_desc.focused and not app.ent_retorno.focused, "Tab: Nome -> Descrição (não pula para Retornar em)")
 check(tab(app.txt_desc) == "break" and app.ent_retorno.focused, "Tab: Descrição -> Retornar em")
 check(tab(app.ent_retorno) == "break" and app.ent_contato.focused, "Tab: Retornar em -> volta ao Contato")
@@ -820,7 +826,7 @@ check(app.ha_algo_para_ver() is True, "há algo para ver quando existe urgente p
 # detalhes por id (a partir do resumo)
 app.ver_detalhes(u[0]); check(True, "detalhes abre direto pelo id (botão Abrir do resumo)")
 # atalhos e desfazer
-for seq in ("<Control-n>", "<Control-f>", "<Control-e>", "<Control-p>", "<Control-z>", "<Control-t>", "<Control-s>", "<Control-N>", "<F1>"):
+for seq in ("<Control-n>", "<Control-f>", "<Control-e>", "<Control-p>", "<Control-z>", "<Control-y>", "<Control-t>", "<Control-s>", "<Control-N>", "<F1>"):
     check(seq in app.binds, f"atalho {seq} registrado")
 app._atalho_novo(); check(app.paginas["novo"].mapped and app.ent_contato.focused, "Ctrl+N: novo registro com foco no contato")
 app._atalho_buscar(); check(app.paginas["historico"].mapped and app.busca.entry.focused, "Ctrl+F: histórico com foco na busca")
@@ -841,10 +847,20 @@ tr.selection_set(str(rid)); app.tabela._selecionou(); RESP["v"] = True
 app.excluir_selecionados(); check(app.db.obter(rid) is None, "excluído")
 app._atalho_desfazer(); check(app.db.obter(rid) is not None, "Ctrl+Z desfaz exclusão (volta da lixeira)")
 app.editar_registro(rid); dlg = app.kids[-1]; ents = todos(dlg, "CTkEntry")
-ents[1].text = "Nome Mudado"; todos(dlg, "CTkCheckBox")[0].deselect()
+ents[2].text = "Nome Mudado"; todos(dlg, "CTkCheckBox")[0].deselect()
 next(b for b in todos(dlg, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
 check(app.db.obter(rid)[2] == "Nome Mudado" and app.db.obter(rid)[7] == "Normal", "edição muda nome e prioridade")
 app._atalho_desfazer(); check(app.db.obter(rid)[2] == "Urgente Teste" and app.db.obter(rid)[7] == "Urgente", "Ctrl+Z desfaz edição")
+app._atalho_refazer(); check(app.db.obter(rid)[2] == "Nome Mudado" and app.db.obter(rid)[7] == "Normal", "Ctrl+Y refaz a edição desfeita")
+app._atalho_desfazer(); check(app.db.obter(rid)[2] == "Urgente Teste", "Ctrl+Z desfaz de novo")
+tr.selection_set(str(rid)); app.tabela._selecionou(); RESP["v"] = True
+app.excluir_selecionados(); app._atalho_desfazer()
+app._atalho_refazer(); check(app.db.obter(rid) is None, "Ctrl+Y refaz a exclusão (volta para a lixeira)")
+app._atalho_desfazer(); check(app.db.obter(rid) is not None, "Ctrl+Z restaura de novo")
+app.registrar_desfazer("status", {rid: "Pendente"}, "teste")
+check(not app._pilha_refazer, "ação nova limpa a pilha de refazer")
+app._pilha_desfazer.clear(); app._pilha_refazer.clear(); app._atalho_refazer()
+check("nada para refazer" in app.toast._rotulo.cget("text"), "sem histórico: avisa que não há o que refazer")
 app._pilha_desfazer.clear(); app._atalho_desfazer()
 check("nada para desfazer" in app.toast._rotulo.cget("text"), "sem histórico: avisa que não há o que desfazer")
 app.focus_get = lambda: sys.modules["tkinter"].Entry()
@@ -852,6 +868,29 @@ app.registrar_desfazer("status", {rid: "Atendida"}, "teste"); app._atalho_desfaz
 check(len(app._pilha_desfazer) == 1 and app.db.obter(rid)[5] == "Pendente", "Ctrl+Z dentro de campo de texto não desfaz registros")
 del app.focus_get
 app._pilha_desfazer.clear()
+# CPF opcional no Novo registro
+app.mostrar_pagina("novo"); app.limpar_formulario()
+app.ent_nome.text = "Com CPF"; app.ent_cpf.text = "123"; app.salvar_registro()
+check(app.db.listar(filtro="Com CPF") == [] and "11 números" in app.err_cpf.cget("text"), "CPF incompleto é recusado com aviso no campo")
+app.ent_cpf.text = "52998224726"; app.salvar_registro()
+check(app.db.listar(filtro="Com CPF") == [] and "inválido" in app.err_cpf.cget("text"), "CPF com dígito errado é recusado")
+check(app._mascarar_cpf("52998224725") == "529.982.247-25" and app._mascarar_cpf("529") == "529", "máscara do CPF")
+app.ent_cpf.text = "529.982.247-25"; app.salvar_registro()
+_c = app.db.listar(filtro="Com CPF")
+check(len(_c) == 1 and app.db.obter_detalhado(_c[0][0])["cpf"] == "52998224725", "CPF válido é gravado só com números")
+check(app.ent_cpf.text == "", "formulário limpa o CPF depois de salvar")
+app.ent_cpf.text = "52998224725"; app.ent_nome.text = ""; app.ent_contato.text = ""; app.salvar_registro()
+check(len(app.db.listar(filtro="52998224725")) == 2, "só o CPF já basta para salvar (nenhum campo é obrigatório)")
+app.editar_registro(_c[0][0]); _d = app.kids[-1]; _e = todos(_d, "CTkEntry")
+check(_e[1].text == "529.982.247-25", "edição mostra o CPF com máscara")
+_e[1].text = ""
+next(b for b in todos(_d, "CTkButton") if b._cfg.get("text") == "Salvar alterações").invoke()
+check(app.db.obter_detalhado(_c[0][0])["cpf"] is None, "edição pode apagar o CPF")
+for _r in app.db.listar(filtro="Com CPF") + app.db.listar(filtro="52998224725"):
+    app.db._executar("DELETE FROM solicitacoes WHERE id = ?", (_r[0],))
+app.limpar_formulario(); app.atualizar_tudo()
+check(("Entry", "<Control-z>") in CLASS_BINDS and ("Entry", "<Control-y>") in CLASS_BINDS and ("Text", "<Control-a>") in CLASS_BINDS, "Ctrl+Z, Ctrl+Y e Ctrl+A ligados aos campos de texto")
+
 # tema escuro: reconstrói mantendo página, filtros e formulário
 app.mostrar_pagina("novo"); app.ent_nome.text = "Rascunho"; app.chk_urgente.select()
 app.filtro_periodo.set("Hoje"); app.filtro_status.set("Pendentes")

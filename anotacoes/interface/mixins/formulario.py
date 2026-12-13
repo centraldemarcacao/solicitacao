@@ -5,6 +5,7 @@ Formulário "Novo registro" e painel lateral (resumo e últimos registros).
 """
 
 import logging
+import re
 import math
 from datetime import date, timedelta
 
@@ -44,6 +45,8 @@ from anotacoes.interface.constantes import (
     MINIMO_ALTURA,
 )
 
+
+from anotacoes.nucleo.cpf import formatar_cpf, somente_digitos, validar_cpf
 
 log = logging.getLogger(__name__)
 
@@ -113,17 +116,15 @@ class FormularioMixin:
             text_color=T.TEXTO, anchor="w",
         ).pack(anchor="w")
         ctk.CTkLabel(
-            f, text="Todos os campos são opcionais. Evite digitar CPF e outros dados pessoais.",
+            f, text="Todos os campos são opcionais. CPF só no campo próprio: é apagado ao atender.",
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w",
         ).pack(anchor="w", pady=(2, 16))
 
-        # Contato (máscara de telefone ao sair do campo; avisa se parecer CPF)
-        self._rotulo(f, "Contato")
-        self.ent_contato = self._entrada(f, "Ex.: (84) 99999-0000")
-        self.ent_contato.pack(fill="x", pady=(6, 0))
-        self.err_contato = self._rotulo_erro(f)
+        # Contato (máscara de telefone ao sair do campo; avisa se parecer CPF) e CPF (opcional)
+        (self.ent_contato, self.err_contato,
+         self.ent_cpf, self.err_cpf) = self._campos_contato_e_cpf(f)
         self._registrar_campo(self.ent_contato, self.err_contato)
-        self._ligar_contato(self.ent_contato)
+        self._registrar_campo(self.ent_cpf, self.err_cpf)
 
         # Nome (e marcação de urgência na mesma linha do rótulo)
         linha_nome = ctk.CTkFrame(f, fg_color="transparent")
@@ -168,7 +169,7 @@ class FormularioMixin:
         self.err_desc = self._rotulo_erro(f, lado="bottom")
 
         self.txt_desc = ctk.CTkTextbox(
-            f, height=110, font=fonte(15), wrap="word",
+            f, height=110, font=fonte(15), wrap="word", undo=True,
             border_width=2, border_color=T.BORDA, corner_radius=10,
             fg_color=T.SUPERFICIE, text_color=T.TEXTO,
         )
@@ -177,8 +178,9 @@ class FormularioMixin:
         self.txt_desc.bind("<KeyRelease>", lambda _e: self._atualizar_contador())
         self.ent_nome.bind("<KeyRelease>", lambda _e: self._avisar_dados_pessoais(
             self.txt_desc, self.ent_nome, self.ent_contato, self.lbl_aviso_desc), add="+")
-        # Ordem do Tab: Contato > Nome > Descrição > Retornar em
-        self._encadear_tab([self.ent_contato, self.ent_nome, self.txt_desc, self.ent_retorno])
+        # Ordem do Tab: Contato > CPF > Nome > Descrição > Retornar em
+        self._encadear_tab([self.ent_contato, self.ent_cpf, self.ent_nome, self.txt_desc,
+                            self.ent_retorno])
 
         ctk.CTkButton(
             botoes, text="Salvar registro", height=48, width=200, corner_radius=10,
@@ -357,6 +359,43 @@ class FormularioMixin:
                 entrada.insert(0, novo)
         entrada.bind("<KeyRelease>", aplicar, add="+")
 
+    def _campos_contato_e_cpf(self, pai):
+        """Contato (à esquerda) e CPF opcional (à direita) na mesma linha; usado no formulário
+        novo e na edição. Devolve (ent_contato, err_contato, ent_cpf, err_cpf)."""
+        linha = ctk.CTkFrame(pai, fg_color="transparent")
+        linha.pack(fill="x")
+        col_contato = ctk.CTkFrame(linha, fg_color="transparent")
+        col_contato.pack(side="left", fill="x", expand=True, anchor="n")
+        col_cpf = ctk.CTkFrame(linha, fg_color="transparent")
+        col_cpf.pack(side="left", anchor="n", padx=(16, 0))
+        self._rotulo(col_contato, "Contato")
+        ent_contato = self._entrada(col_contato, "Ex.: (84) 99999-0000")
+        ent_contato.pack(fill="x", pady=(6, 0))
+        err_contato = self._rotulo_erro(col_contato)
+        self._ligar_contato(ent_contato)
+        self._rotulo(col_cpf, "CPF (opcional)")
+        ent_cpf = self._entrada(col_cpf, "000.000.000-00")
+        ent_cpf.configure(width=200)
+        ent_cpf.pack(pady=(6, 0))
+        err_cpf = self._rotulo_erro(col_cpf)
+        self._ligar_mascara_cpf(ent_cpf)
+        return ent_contato, err_contato, ent_cpf, err_cpf
+
+    @staticmethod
+    def _mascarar_cpf(texto: str) -> str:
+        """Digitando só números, a máscara aparece: 12345678909 -> 123.456.789-09."""
+        return formatar_cpf(texto) if somente_digitos(texto) == re.sub(r"[.\-\s]", "", texto) else texto
+
+    @classmethod
+    def _ligar_mascara_cpf(cls, entrada) -> None:
+        def aplicar(_evento=None):
+            texto = entrada.get()
+            novo = cls._mascarar_cpf(texto)
+            if novo != texto:
+                entrada.delete(0, "end")
+                entrada.insert(0, novo)
+        entrada.bind("<KeyRelease>", aplicar, add="+")
+
     @staticmethod
     def _rotulo(pai, texto: str, lado: str = "top") -> None:
         rotulo = ctk.CTkLabel(
@@ -435,8 +474,8 @@ class FormularioMixin:
                 entrada.delete(0, "end")
                 entrada.insert(0, novo)
             if lgpd.tem_cpf(novo):
-                self.toast.mostrar("O contato parece um CPF. Evite registrar CPF: use telefone, "
-                                   "ramal ou e-mail.", "aviso", 6000)
+                self.toast.mostrar("O contato parece um CPF. Use o campo CPF ao lado e deixe aqui "
+                                   "telefone, ramal ou e-mail.", "aviso", 6000)
         entrada.bind("<FocusOut>", ao_sair, add="+")
 
     @staticmethod
@@ -528,11 +567,12 @@ class FormularioMixin:
         nome = self._texto(self.ent_nome)
         contato = self._texto(self.ent_contato)
         descricao = self._texto(self.txt_desc)
+        cpf_digitado = self._texto(self.ent_cpf)
 
         self._limpar_todos_erros()
         erros = validar_campos(nome, contato, descricao)
-        lembrete = hora_retorno = None
-        if not (nome or contato or descricao or self.painel_anexos.tem_itens()):
+        lembrete = hora_retorno = cpf = None
+        if not (nome or contato or cpf_digitado or descricao or self.painel_anexos.tem_itens()):
             self.toast.mostrar("Preencha ao menos um campo para salvar.", "aviso")
             self.ent_contato.focus_set()
             return
@@ -540,11 +580,15 @@ class FormularioMixin:
             lembrete, hora_retorno = self._ler_retorno(self.ent_retorno)
         except ValueError as exc:
             erros["retorno"] = str(exc)
+        try:
+            cpf = validar_cpf(cpf_digitado)
+        except ValueError as exc:
+            erros["cpf"] = "CPF inválido." if "inválido" in str(exc) else "CPF precisa de 11 números."
         if erros:
-            campos = {"contato": self.ent_contato, "nome": self.ent_nome,
+            campos = {"contato": self.ent_contato, "cpf": self.ent_cpf, "nome": self.ent_nome,
                       "descricao": self.txt_desc, "retorno": self.ent_retorno}
             primeiro = None
-            for chave in ("contato", "nome", "descricao", "retorno"):
+            for chave in ("contato", "cpf", "nome", "descricao", "retorno"):
                 if chave in erros:
                     self._marcar_erro(campos[chave], erros[chave])
                     primeiro = primeiro or campos[chave]
@@ -555,7 +599,7 @@ class FormularioMixin:
         try:
             novo_id = self.db.inserir(
                 nome, contato, descricao, lembrete, self._prioridade_do_formulario(),
-                lembrete_hora=hora_retorno)
+                lembrete_hora=hora_retorno, cpf=cpf)
         except Exception as exc:
             self.toast.mostrar(f"Não foi possível salvar: {exc}", "erro", 6000)
             return
@@ -578,8 +622,10 @@ class FormularioMixin:
         self.ent_contato.delete(0, "end")
         self.ent_nome.delete(0, "end")
         self.ent_retorno.delete(0, "end")
+        self.ent_cpf.delete(0, "end")
         self.ent_retorno.hora.delete(0, "end")
         self.txt_desc.delete("1.0", "end")
+        self._zerar_desfazer_texto(self.txt_desc)
         self.painel_anexos.limpar()
         self._limpar_todos_erros()
         self._atualizar_contador()

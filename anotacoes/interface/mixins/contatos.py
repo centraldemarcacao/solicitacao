@@ -354,7 +354,7 @@ class _JanelaBase(ctk.CTkToplevel):
     def _caixa(self, pai, altura=96):
         t = ctk.CTkTextbox(pai, height=altura, font=fonte(14), wrap="word", border_width=2,
                            border_color=T.BORDA, corner_radius=10, fg_color=T.SUPERFICIE,
-                           text_color=T.TEXTO)
+                           text_color=T.TEXTO, undo=True)
         t.pack(fill="x", pady=(4, 0))
         return t
 

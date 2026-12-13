@@ -33,6 +33,7 @@ from anotacoes.caminhos import empacotado, pasta_programa
 from anotacoes.nucleo import lgpd, seguranca
 from anotacoes.nucleo.anexos import ANEXOS_SQL, AnexosMixin
 from anotacoes.nucleo.contatos import CONTATOS_SQL, ContatosMixin
+from anotacoes.nucleo.cpf import somente_digitos, validar_cpf
 from anotacoes.nucleo.pausas import interpretar_horario
 
 log = logging.getLogger(__name__)
@@ -87,6 +88,7 @@ COLUNAS_NOVAS = {
     "editado_em": "TEXT",
     "excluido_em": "TEXT",
     "lembrete": "TEXT",
+    "cpf": "TEXT",                    # só dígitos (11); apagado na anonimização
     "lembrete_hora": "TEXT",          # horário do retorno ('HH:MM'); NULL = sem horário
     "prioridade": "TEXT NOT NULL DEFAULT 'Normal'",
     # LGPD (v3.0): quando os dados identificáveis foram removidos (NULL = ainda não).
@@ -122,7 +124,7 @@ AFTER UPDATE OF status ON solicitacoes
 WHEN NEW.status = 'Atendida' AND NEW.anonimizado_em IS NULL
 BEGIN
     UPDATE solicitacoes
-       SET nome_paciente = '{_NOME_ANONIMO_SQL}', contato = '',
+       SET nome_paciente = '{_NOME_ANONIMO_SQL}', contato = '', cpf = NULL,
            descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL, lembrete_hora = NULL,
            anonimizado_em = strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
      WHERE id = NEW.id;
@@ -134,7 +136,7 @@ AFTER INSERT ON solicitacoes
 WHEN NEW.status = 'Atendida' AND NEW.anonimizado_em IS NULL
 BEGIN
     UPDATE solicitacoes
-       SET nome_paciente = '{_NOME_ANONIMO_SQL}', contato = '',
+       SET nome_paciente = '{_NOME_ANONIMO_SQL}', contato = '', cpf = NULL,
            descricao = '{_TEXTO_APAGADO_SQL}', lembrete = NULL, lembrete_hora = NULL,
            anonimizado_em = strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')
      WHERE id = NEW.id;
@@ -477,7 +479,8 @@ class Database(ContatosMixin, AnexosMixin):
     def inserir(self, nome_paciente: str, contato: str, descricao: str,
                 lembrete: Optional[str] = None,
                 prioridade: str = PRIORIDADE_NORMAL,
-                lembrete_hora: Optional[str] = None) -> int:
+                lembrete_hora: Optional[str] = None,
+                cpf: Optional[str] = None) -> int:
         """Insere uma nova solicitação (status inicial: Pendente).
 
         A data/hora é gerada automaticamente. Retorna o id criado.
@@ -487,20 +490,21 @@ class Database(ContatosMixin, AnexosMixin):
         lembrete = validar_lembrete(lembrete)
         hora = validar_hora_lembrete(lembrete_hora) if lembrete else None
         prioridade = validar_prioridade(prioridade)
+        cpf = validar_cpf(cpf)
         cur = self._executar(
             """
             INSERT INTO solicitacoes
                 (data_hora, nome_paciente, contato, descricao, status, lembrete,
-                 prioridade, lembrete_hora)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 prioridade, lembrete_hora, cpf)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (agora(), nome, contato, descricao, STATUS_PENDENTE, lembrete, prioridade, hora),
+            (agora(), nome, contato, descricao, STATUS_PENDENTE, lembrete, prioridade, hora, cpf),
         )
         return int(cur.lastrowid)
 
     def atualizar(self, registro_id: int, nome_paciente: str, contato: str,
                   descricao: str, lembrete=_MANTER, prioridade=_MANTER,
-                  lembrete_hora=_MANTER) -> bool:
+                  lembrete_hora=_MANTER, cpf=_MANTER) -> bool:
         """Edita nome, contato, descrição e (opcionalmente) a data de retorno.
 
         `lembrete`: omitido = mantém; None = remove; 'AAAA-MM-DD' = define.
@@ -529,6 +533,9 @@ class Database(ContatosMixin, AnexosMixin):
         if prioridade is not _MANTER:
             sql += ", prioridade = ?"
             params.append(validar_prioridade(prioridade))
+        if cpf is not _MANTER:
+            sql += ", cpf = ?"
+            params.append(validar_cpf(cpf))
         # Edita pendentes e atendidos que NÃO foram anonimizados (só existem com a chave desligada)
         sql += (" WHERE id = ? AND excluido_em IS NULL "
                 "AND (status = ? OR anonimizado_em IS NULL)")
@@ -565,10 +572,12 @@ class Database(ContatosMixin, AnexosMixin):
             condicoes.append(
                 "(norm(nome_paciente) LIKE ? ESCAPE '\\' "
                 "OR norm(contato) LIKE ? ESCAPE '\\' "
-                "OR norm(descricao) LIKE ? ESCAPE '\\')"
+                "OR norm(descricao) LIKE ? ESCAPE '\\' "
+                "OR (cpf IS NOT NULL AND cpf LIKE ?))"
             )
             termo = f"%{_escapar_like(normalizar(filtro))}%"
-            params.extend([termo, termo, termo])
+            digitos = somente_digitos(filtro)          # busca por CPF, com ou sem pontuação
+            params.extend([termo, termo, termo, f"%{digitos}%" if len(digitos) >= 3 else "\0"])
         if desde:
             condicoes.append("substr(data_hora, 1, 10) >= ?")
             params.append(validar_lembrete(desde))
@@ -613,7 +622,7 @@ class Database(ContatosMixin, AnexosMixin):
         (inclusive `editado_em` e `excluido_em`)."""
         sql = (
             "SELECT id, data_hora, nome_paciente, contato, descricao, status, "
-            "editado_em, excluido_em, lembrete, prioridade, anonimizado_em, lembrete_hora "
+            "editado_em, excluido_em, lembrete, prioridade, anonimizado_em, lembrete_hora, cpf "
             "FROM solicitacoes WHERE id = ?"
         )
         if not incluir_excluidos:
@@ -623,7 +632,7 @@ class Database(ContatosMixin, AnexosMixin):
             return None
         chaves = ("id", "data_hora", "nome", "contato", "descricao", "status",
                   "editado_em", "excluido_em", "lembrete", "prioridade", "anonimizado_em",
-                  "lembrete_hora")
+                  "lembrete_hora", "cpf")
         return dict(zip(chaves, linhas[0]))
 
     def atualizar_status(self, registro_id: int, novo_status: str) -> None:
@@ -660,7 +669,7 @@ class Database(ContatosMixin, AnexosMixin):
                 carimbo = agora()
                 for rid, nome, contato, descricao in linhas:
                     conn.execute(
-                        "UPDATE solicitacoes SET status = ?, nome_paciente = ?, contato = '', "
+                        "UPDATE solicitacoes SET status = ?, nome_paciente = ?, contato = '', cpf = NULL, "
                         "descricao = ?, lembrete = NULL, lembrete_hora = NULL, anonimizado_em = ? WHERE id = ?",
                         (STATUS_ATENDIDA, lgpd.TEXTO_NOME,
                          lgpd.descricao_anonimizada(descricao, nome, contato, self.modo_descricao),
@@ -860,7 +869,7 @@ class Database(ContatosMixin, AnexosMixin):
             if status != STATUS_ATENDIDA and (rid, data_hora) not in (alvos or ()):
                 continue
             conn.execute(
-                "UPDATE solicitacoes SET status = ?, nome_paciente = ?, contato = '', "
+                "UPDATE solicitacoes SET status = ?, nome_paciente = ?, contato = '', cpf = NULL, "
                 "descricao = ?, lembrete = NULL, lembrete_hora = NULL, anonimizado_em = ? WHERE id = ?",
                 (STATUS_ATENDIDA, lgpd.TEXTO_NOME,
                  lgpd.descricao_anonimizada(descricao, nome, contato, self.modo_descricao),
