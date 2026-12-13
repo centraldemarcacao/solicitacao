@@ -723,6 +723,22 @@ for i in ids_novos:
 app.atualizar_tudo()
 
 
+# retornos com horário: Resumo e Histórico
+_a = app.db.inserir("Resumo Hora A", "", "a", hoje.isoformat(), lembrete_hora="23:59")
+_b = app.db.inserir("Resumo Hora B", "", "b", hoje.isoformat(), lembrete_hora="00:01")
+_c = app.db.inserir("Resumo Sem Hora", "", "c", hoje.isoformat())
+_it = [(r[0], m) for r, m in app.itens_do_resumo()[0] if r[0] in (_a, _b, _c)]
+_ord = [i for i, _ in _it]
+check(_ord == [_b, _a, _c], "resumo: retornos do dia em ordem de horário (sem horário por último)")
+_mot = dict(_it)
+check(any("às 23:59" in m and "já passou" not in m for m in _mot[_a]), "resumo: retorno futuro de hoje mostra o horário")
+check(any("às 00:01" in m and "já passou" in m for m in _mot[_b]), "resumo: retorno de hoje que já passou é sinalizado")
+app.atualizar_historico()
+check(app._horas_retorno.get(_a) == "23:59", "histórico: horários de retorno carregados")
+for _i in (_a, _b, _c): app.db._executar("DELETE FROM solicitacoes WHERE id = ?", (_i,))
+app.atualizar_tudo()
+
+
 # --- v2.5.1: ordem do Tab e itens do menu ---
 def tab(campo, seq="<Tab>"): return campo.binds[seq][-1](None)
 for campo in (app.ent_contato, app.ent_nome, app.txt_desc, app.ent_retorno): campo.focused = False
@@ -1329,6 +1345,17 @@ app.txt_desc.text = "x" * (gui.MAX_DESCRICAO - 2)
 app._usar_modelo("Solicita água.")
 check("passaria" in app.toast._rotulo.cget("text"), "modelo: avisa quando passa do limite")
 check(app.txt_desc.text == "x" * (gui.MAX_DESCRICAO - 2), "modelo: texto intacto quando não cabe")
+# modelo com campos {campo}: pergunta antes de inserir
+app.txt_desc.delete("1.0", "end")
+_n = len(app.kids)
+app._usar_modelo("Ligar para {nome} em {data}.", "Retorno")
+_dc = app.kids[-1]
+check(type(_dc).__name__ == "DialogoCamposModelo" and not app.txt_desc.text, "modelo com campos: abre o preenchimento e ainda não insere")
+check(set(_dc._entradas) == {"nome", "data"} and _dc._entradas["data"].text, "modelo com campos: {data} já vem preenchida")
+_dc._entradas["nome"].text = "Maria"; _dc._entradas["data"].text = "01/02/2027"
+_dc._confirmar()
+check(app.txt_desc.text.strip() == "Ligar para Maria em 01/02/2027.", "modelo com campos: texto montado com os valores")
+app.txt_desc.delete("1.0", "end"); app._atualizar_contador()
 # balões: compactos, padronizados e sem o rótulo "Modelos:"
 _chips = app._fluxo_modelos._itens
 check(len(_chips) == len(_mod_regras.padrao()) + 1 and _chips[-1].cget("text") == "Editar",

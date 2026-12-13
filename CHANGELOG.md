@@ -4,6 +4,9 @@ Formato: versão mais recente primeiro. As versões são publicadas em **Release
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
 ## 3.5.0 — Imagens anexadas
+* **Retornos por horário**: no "Resumo do dia" os retornos de hoje aparecem em ordem de horário ("Retorno hoje às 14:30", com "(já passou)" quando passou; atrasados mostram data e hora). A coluna "Retorno" do Histórico mostra o horário ("Hoje 14:30") e a ordenação por retorno considera a hora.
+* **Modelos com campos**: escreva `{nome}`, `{data}` etc. no texto de um modelo; ao clicar no balão o programa pergunta cada campo e monta o texto. `{data}` e `{hora}` já vêm preenchidos (editáveis).
+* **Backups com limite de tamanho**: como as imagens aumentam os backups, a pasta agora tem limite de 500 MB; passando disso, os backups diários mais antigos são apagados (os 3 mais recentes ficam sempre). A tela de Backups mostra o espaço ocupado e o programa avisa ao abrir quando passa de 80% do limite.
 * **Horário do retorno**: ao lado da data de "Retornar em" há um campo hh:mm (digite 1430 e ele vira 14:30), no formulário novo e na edição. No horário marcado o programa abre uma janela "Retorno agendado" (à frente das outras, com sinal sonoro e botão "Abrir solicitação"), no mesmo esquema dos alertas de pausa e ligada pelo mesmo sino. Só avisa solicitações pendentes; o horário aparece nos detalhes e some junto com a data (ou na anonimização).
 * O campo "Descrição da solicitação" agora se chama **Anotações Copiáveis** (formulário, edição e detalhes).
 * Anotações Copiáveis: a caixa **cresce conforme o tamanho do texto** (até um limite; a janela sobe junto se estiver no tamanho mínimo e volta ao normal quando o texto diminui).

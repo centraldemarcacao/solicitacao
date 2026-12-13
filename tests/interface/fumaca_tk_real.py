@@ -147,6 +147,20 @@ def main() -> int:
     dm.destroy()
     passo("Retorno com horário: máscara, validação, alerta e editor de modelos")
 
+    app.txt_desc.delete("1.0", "end")
+    app._usar_modelo("Ligar para {nome} em {data}.", "Retorno")
+    processar(app)
+    from anotacoes.interface.mixins.modelos import DialogoCamposModelo
+    dc = [w for w in app.winfo_children() if isinstance(w, DialogoCamposModelo)]
+    assert dc, "janela de campos do modelo não abriu"
+    dc[0]._entradas["nome"].insert(0, "Maria")
+    dc[0]._confirmar()
+    processar(app)
+    assert app.txt_desc.get("1.0", "end").strip().startswith("Ligar para Maria em "), app.txt_desc.get("1.0", "end")
+    app.txt_desc.delete("1.0", "end")
+    app._atualizar_contador()
+    passo("Modelo com {campos}: pergunta e monta o texto")
+
     # Modelos: balões compactos que se reorganizam conforme a largura
     fluxo = app._fluxo_modelos
     chips = fluxo._itens

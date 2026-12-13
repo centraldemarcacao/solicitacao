@@ -89,7 +89,10 @@ class ResumoMixin:
         """(itens, n_retornos, n_urgentes, n_antigos). Cada item é
         (registro, [motivos]) sem repetir registros, na ordem de importância."""
         hoje = date.today()
-        retornos = sorted(self.db.listar(so_retornos=True), key=lambda r: r[6])
+        horas = self.db.horas_de_retorno()
+        agora = datetime.now()
+        retornos = sorted(self.db.listar(so_retornos=True),
+                          key=lambda r: (r[6], horas.get(r[0], "24:00"), r[0]))
         urgentes = self.db.listar(status=STATUS_PENDENTE, so_urgentes=True)
         antigos = self.db.listar(
             status=STATUS_PENDENTE, ate=(hoje - timedelta(days=DIAS_ANTIGO)).isoformat())
@@ -103,9 +106,16 @@ class ResumoMixin:
                     motivos[reg[0]] = []
         for reg in retornos:
             situacao = situacao_retorno(reg[6], reg[5], hoje)
-            motivos[reg[0]].append(
-                "Retorno atrasado (" + formatar_lembrete(reg[6])[:5] + ")"
-                if situacao == "atrasado" else "Retorno hoje")
+            hora = horas.get(reg[0])
+            if situacao == "atrasado":
+                texto = "Retorno atrasado (" + formatar_lembrete(reg[6])[:5] + (
+                    f" às {hora}" if hora else "") + ")"
+            elif hora:
+                passou = hora <= agora.strftime("%H:%M")
+                texto = f"Retorno hoje às {hora}" + (" (já passou)" if passou else "")
+            else:
+                texto = "Retorno hoje"
+            motivos[reg[0]].append(texto)
         for reg in urgentes:
             motivos[reg[0]].append("Urgente")
         for reg in antigos:

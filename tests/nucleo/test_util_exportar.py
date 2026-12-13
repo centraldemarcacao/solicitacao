@@ -30,6 +30,11 @@ class TestDatas(unittest.TestCase):
         self.assertEqual(r("2026-12-08"), "08/12/2026")
         self.assertEqual(r("2026-11-05", "Atendida"), "05/11/2026")   # atendida: sem alerta
         self.assertEqual(r(None), "")
+        h = lambda iso, st="Pendente": util.rotulo_retorno(iso, st, self.H, hora="14:30")
+        self.assertEqual(h("2026-11-07"), "Hoje 14:30")
+        self.assertEqual(h("2026-11-08"), "Amanhã 14:30")
+        self.assertEqual(h("2026-11-05"), "Atrasado 05/11 14:30")
+        self.assertEqual(h("2026-11-05", "Atendida"), "05/11/2026")   # atendida: sem horário
         self.assertEqual(util.situacao_retorno("2026-11-05", "Atendida", self.H), "")
 
     def test_periodos(self):
