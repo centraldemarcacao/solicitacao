@@ -176,11 +176,18 @@ def main() -> int:
     open(txt_dd, "w").write("x")
     alvos = ad.hwnds_da_janela(app)
     assert ad.disponivel() and getattr(app, "_paineis_arrastar", None), "arrastar não foi ativado"
+    def esperar(qtd):                       # o retorno de chamada usa after(10 ms)
+        import time
+        limite = time.time() + 3
+        while time.time() < limite and app.painel_anexos.total() < qtd:
+            processar(app, 2)
+            time.sleep(0.02)
+
     ad.simular_soltura(alvos[-1], [img_dd, txt_dd, pasta_dd])
-    processar(app, 10)
+    esperar(1)
     assert app.painel_anexos.total() == 1, f"esperava 1 imagem, veio {app.painel_anexos.total()}"
     ad.simular_soltura(alvos[0], [img_dd])
-    processar(app, 10)
+    esperar(2)
     assert app.painel_anexos.total() == 2, "soltar na janela interna também deve funcionar"
     app.painel_anexos.limpar()
     passo("Arrastar e soltar: arquivos soltos viram imagens (só imagens entram)")
