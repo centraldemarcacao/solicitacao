@@ -59,7 +59,7 @@ class DialogoCamposModelo(ctk.CTkToplevel):
             self._entradas[campo] = ent
         botoes = ctk.CTkFrame(self, fg_color="transparent")
         botoes.pack(fill="x", padx=28, pady=18)
-        ctk.CTkButton(botoes, text="Inserir", width=110, height=40, font=fonte(14, "bold"),
+        ctk.CTkButton(botoes, text="Copiar", width=110, height=40, font=fonte(14, "bold"),
                       fg_color=T.TEAL, hover_color=T.TEAL_ESCURO, text_color=T.SOBRE_COR,
                       command=self._confirmar).pack(side="right")
         ctk.CTkButton(botoes, text="Cancelar", width=110, height=40, font=fonte(14, "bold"),
@@ -100,9 +100,9 @@ class DialogoModelos(ctk.CTkToplevel):
                      text_color=T.TEXTO, anchor="w").pack(anchor="w")
         alinhar_esquerda(ctk.CTkLabel(
             corpo, text=f"Frases prontas para os pedidos mais comuns (até {regras.MAX_MODELOS}). "
-                        "Aparecem como balões no formulário; arraste-os lá para mudar a ordem. "
+                        "Aparecem como balões no formulário (um clique copia o texto); arraste-os lá para mudar a ordem. "
                         "Use Enter para quebrar a linha. Escreva {nome} (entre chaves) onde "
-                        "quiser um espaço para preencher: ao clicar no balão, o programa pergunta.",
+                        "quiser um espaço para preencher: ao clicar no balão, o programa pergunta e copia.",
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=570,
         )).pack(anchor="w", pady=(4, 10))
 
@@ -283,27 +283,26 @@ class ModelosMixin:
             self.after(60, ajustar)
 
     def _usar_modelo(self, texto: str, titulo: str = "Modelo") -> None:
+        """Clique no balão: COPIA o texto (já com os {campos} preenchidos) para a área de
+        transferência, pronto para colar em outro programa. Não mexe na caixa de anotações."""
         campos = regras.campos_do_modelo(texto)
         if campos:
             DialogoCamposModelo(
                 self, titulo, campos,
-                lambda valores: self._inserir_modelo(regras.preencher_modelo(texto, valores)))
+                lambda valores: self._copiar_modelo(regras.preencher_modelo(texto, valores), titulo))
             return
-        self._inserir_modelo(texto)
+        self._copiar_modelo(texto, titulo)
 
-    def _inserir_modelo(self, texto: str) -> None:
-        novo = regras.texto_com_modelo(self._texto(self.txt_desc), texto, MAX_DESCRICAO)
-        if novo is None:
-            self.toast.mostrar(f"O texto passaria de {MAX_DESCRICAO} caracteres.", "aviso")
-            return
-        self.txt_desc.delete("1.0", "end")
-        self.txt_desc.insert("1.0", novo)
-        self._atualizar_contador()
-        self.after(30, self._ajustar_altura_descricao)
+    def _copiar_modelo(self, texto: str, titulo: str = "Modelo") -> None:
         try:
-            self.txt_desc.focus_set()
+            self.clipboard_clear()
+            self.clipboard_append(texto)
+            self.update_idletasks()
         except Exception:
-            log.debug("Falha ignorada em _inserir_modelo()", exc_info=True)
+            log.warning("Não foi possível copiar o modelo", exc_info=True)
+            self.toast.mostrar("Não foi possível copiar para a área de transferência.", "erro")
+            return
+        self.toast.mostrar(f"Copiado: {titulo}. É só colar onde precisar (Ctrl+V).", "sucesso", 2500)
 
     def gerenciar_modelos(self) -> None:
         DialogoModelos(self, self.prefs.modelos_descricao, self._salvar_modelos)
