@@ -56,7 +56,8 @@ entregue como um único `.exe` que se atualiza sozinho.
 │   ├── atualizacao/
 │   │   └── updater.py         #   atualização automática (GitHub Releases)
 │   └── interface/             #   telas (CustomTkinter)
-│       ├── janela.py          #     janela principal
+│       ├── janela.py          #     janela principal (ciclo de vida, tema, escala)
+│       ├── constantes.py      #     nomes das páginas, tamanhos e filtros
 │       ├── widgets.py, icons.py
 │       └── mixins/            #     uma área por arquivo (resumo, páginas…)
 ├── tests/                     # testes (espelha o pacote)

@@ -28,8 +28,11 @@ testados sem tela (`tests/`).
 
 ## Janela principal e mixins
 `App` (em `interface/janela.py`) herda de vários *mixins* em `interface/mixins/`, cada um dono de
-uma área: `resumo` (resumo do dia), `paginas` (editar, lixeira, backup), `atalhos` (atalhos e
-desfazer), `exportacao` (CSV e impressão), `atualizacao` (atualizador) e `identidade` (janela Personalizar).
+uma área: `formulario` (Novo registro e painel lateral), `historico` (tabela, filtros, status, detalhes),
+`barra_lateral` (menu, marca e relógio), `resumo` (resumo do dia), `paginas` (editar, lixeira, backup),
+`atalhos` (atalhos e desfazer), `exportacao` (CSV e impressão), `atualizacao` (atualizador) e
+`identidade` (janela Personalizar). `janela.py` ficou só com o ciclo de vida da janela (abrir, tema,
+escala, fechar); nomes de páginas e tamanhos ficam em `interface/constantes.py`.
 
 ## Dados
 Tudo fica em `%LOCALAPPDATA%\AnotacoesHospitalares` (no `.exe`; em desenvolvimento, `dados/` na raiz do
