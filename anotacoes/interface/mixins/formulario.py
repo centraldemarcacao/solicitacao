@@ -120,7 +120,7 @@ class FormularioMixin:
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w",
         ).pack(anchor="w", pady=(2, 16))
 
-        # Contato (máscara de telefone ao sair do campo; avisa se parecer CPF) e CPF (opcional)
+        # Contato (máscara de telefone ao sair do campo; avisa se parecer CPF) e CPF
         (self.ent_contato, self.err_contato,
          self.ent_cpf, self.err_cpf) = self._campos_contato_e_cpf(f)
         self._registrar_campo(self.ent_contato, self.err_contato)
@@ -373,7 +373,7 @@ class FormularioMixin:
         ent_contato.pack(fill="x", pady=(6, 0))
         err_contato = self._rotulo_erro(col_contato)
         self._ligar_contato(ent_contato)
-        self._rotulo(col_cpf, "CPF (opcional)")
+        self._rotulo(col_cpf, "CPF")
         ent_cpf = self._entrada(col_cpf, "000.000.000-00")
         ent_cpf.configure(width=200)
         ent_cpf.pack(pady=(6, 0))
