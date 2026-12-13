@@ -1171,7 +1171,8 @@ _ja = len(app._retornos_avisados); app._ciclo_pausas()
 check(len(app._retornos_avisados) == _ja == 1, "o mesmo retorno não avisa de novo")
 app._dialogo_retorno = None; app.prefs.alertas_pausa = False
 _Relogio.agora = _dt(2026, 11, 11, 15, 1, 0); app._retornos_avisados.clear(); app._ciclo_pausas()
-check(app._dialogo_retorno is None, "sino desligado: retorno também não avisa")
+check(app._dialogo_retorno is not None, "sino desligado: retorno AGENDADO continua avisando")
+app._dialogo_retorno = None
 app.prefs.alertas_pausa = True
 app.db.atualizar_status(_rid_ret, "Atendida"); _Relogio.agora = _dt(2026, 11, 11, 15, 2, 0)
 app._retornos_avisados.clear(); app._ciclo_pausas()
@@ -1335,26 +1336,23 @@ check(dlg.chk_inicio is None, "fora do .exe: opção indisponível, sem checkbox
 from anotacoes.interface.mixins import modelos as modelos_gui
 from anotacoes.nucleo import modelos as _mod_regras
 app.txt_desc.delete("1.0", "end")
-app._usar_modelo("Solicita água.")
-check(app.txt_desc.text.strip() == "Solicita água.", "modelo: clique insere o texto")
-app._usar_modelo("Solicita cobertor.")
-check(app.txt_desc.text.strip() == "Solicita água.\nSolicita cobertor.", "modelo: segundo clique acrescenta em nova linha")
-check(app.lbl_contador.cget("text").startswith(str(len("Solicita água.\nSolicita cobertor."))), "modelo: contador atualizado")
-app.txt_desc.delete("1.0", "end")
-app.txt_desc.text = "x" * (gui.MAX_DESCRICAO - 2)
-app._usar_modelo("Solicita água.")
-check("passaria" in app.toast._rotulo.cget("text"), "modelo: avisa quando passa do limite")
-check(app.txt_desc.text == "x" * (gui.MAX_DESCRICAO - 2), "modelo: texto intacto quando não cabe")
+_cop = []
+app.clipboard_clear = lambda: _cop.clear()
+app.clipboard_append = lambda t: _cop.append(t)
+app._usar_modelo("Solicita água.", "Água")
+check(_cop == ["Solicita água."], "modelo: clique COPIA o texto")
+check(app.txt_desc.text == "", "modelo: clique não preenche a caixa de anotações")
+check("Copiado" in app.toast._rotulo.cget("text"), "modelo: avisa que copiou")
 # modelo com campos {campo}: pergunta antes de inserir
 app.txt_desc.delete("1.0", "end")
 _n = len(app.kids)
 app._usar_modelo("Ligar para {nome} em {data}.", "Retorno")
 _dc = app.kids[-1]
-check(type(_dc).__name__ == "DialogoCamposModelo" and not app.txt_desc.text, "modelo com campos: abre o preenchimento e ainda não insere")
+check(type(_dc).__name__ == "DialogoCamposModelo" and len(_cop) == 1, "modelo com campos: abre o preenchimento e ainda não copia")
 check(set(_dc._entradas) == {"nome", "data"} and _dc._entradas["data"].text, "modelo com campos: {data} já vem preenchida")
 _dc._entradas["nome"].text = "Maria"; _dc._entradas["data"].text = "01/02/2027"
 _dc._confirmar()
-check(app.txt_desc.text.strip() == "Ligar para Maria em 01/02/2027.", "modelo com campos: texto montado com os valores")
+check(_cop[-1] == "Ligar para Maria em 01/02/2027.", "modelo com campos: texto montado e copiado")
 app.txt_desc.delete("1.0", "end"); app._atualizar_contador()
 # balões: compactos, padronizados e sem o rótulo "Modelos:"
 _chips = app._fluxo_modelos._itens

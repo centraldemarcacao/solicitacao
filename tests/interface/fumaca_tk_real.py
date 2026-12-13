@@ -156,10 +156,10 @@ def main() -> int:
     dc[0]._entradas["nome"].insert(0, "Maria")
     dc[0]._confirmar()
     processar(app)
-    assert app.txt_desc.get("1.0", "end").strip().startswith("Ligar para Maria em "), app.txt_desc.get("1.0", "end")
-    app.txt_desc.delete("1.0", "end")
-    app._atualizar_contador()
-    passo("Modelo com {campos}: pergunta e monta o texto")
+    copiado = app.clipboard_get()
+    assert copiado.startswith("Ligar para Maria em "), copiado
+    assert app.txt_desc.get("1.0", "end").strip() == "", "o clique não deve preencher a caixa"
+    passo("Modelo com {campos}: pergunta e copia o texto montado")
 
     # Arrastar arquivos do Explorador (WM_DROPFILES simulada) para o painel de imagens
     import tempfile

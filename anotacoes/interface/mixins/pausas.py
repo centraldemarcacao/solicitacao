@@ -189,8 +189,8 @@ class DialogoHorariosPausa(ctk.CTkToplevel):
         alinhar_esquerda(ctk.CTkLabel(
             corpo, text="Uma janela com sinal sonoro avisa nos horários abaixo, todos os dias. "
                         "Você pode mudar o nome e o horário de cada pausa (formato 14:40). "
-                        "O nome aparece no título do aviso. Retornos marcados com horário "
-                        "também avisam, enquanto esta opção estiver ligada.",
+                        "O nome aparece no título do aviso. Os avisos de retorno "
+                        "agendado não dependem desta opção: ficam sempre ativos.",
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=450,
         )).pack(anchor="w", pady=(4, 14))
 
@@ -328,20 +328,20 @@ class PausasMixin:
 
     def _ciclo_pausas(self) -> None:
         try:
+            agora = datetime.now()
             if self.prefs.alertas_pausa:
-                agora = datetime.now()
                 pausa = pausa_devida(agora, self._pausas_avisadas, self._pausas)
                 if pausa is not None:
                     # Marca antes de mostrar: se algo falhar, não repete a cada segundo.
                     marcar_avisada(self._pausas_avisadas, pausa, agora.date())
                     self._avisar_pausa(pausa)
-                self._checar_retornos(agora)
+            self._checar_retornos(agora)       # retorno agendado avisa SEMPRE (sino só vale p/ pausas)
         except Exception:
             log.debug("Falha no ciclo de alertas", exc_info=True)   # nunca para o laço
         self.after(INTERVALO_MS, self._ciclo_pausas)
 
     def _checar_retornos(self, agora) -> None:
-        """Retorno marcado com horário: avisa na hora, como as pausas (liga/desliga no mesmo sino).
+        """Retorno marcado com horário: avisa na hora, sempre (independe do sino das pausas).
         A consulta ao banco é feita no máximo uma vez por minuto."""
         minuto = agora.strftime("%Y-%m-%d %H:%M")
         if self._retornos_cache[0] != minuto:
