@@ -161,6 +161,30 @@ def main() -> int:
     app._atualizar_contador()
     passo("Modelo com {campos}: pergunta e monta o texto")
 
+    # Arrastar arquivos do Explorador (WM_DROPFILES simulada) para o painel de imagens
+    import tempfile
+    from PIL import Image
+    from anotacoes.nucleo import arrastar_soltar as ad
+    app.mostrar_pagina("novo")
+    processar(app, 8)
+    app.painel_anexos.limpar()
+    app.painel_anexos._registrar_arrastar()
+    pasta_dd = tempfile.mkdtemp()
+    img_dd = os.path.join(pasta_dd, "arrastada.png")
+    Image.new("RGB", (40, 30), (10, 120, 200)).save(img_dd)
+    txt_dd = os.path.join(pasta_dd, "nao_e_imagem.txt")
+    open(txt_dd, "w").write("x")
+    alvos = ad.hwnds_da_janela(app)
+    assert ad.disponivel() and getattr(app, "_paineis_arrastar", None), "arrastar não foi ativado"
+    ad.simular_soltura(alvos[-1], [img_dd, txt_dd, pasta_dd])
+    processar(app, 10)
+    assert app.painel_anexos.total() == 1, f"esperava 1 imagem, veio {app.painel_anexos.total()}"
+    ad.simular_soltura(alvos[0], [img_dd])
+    processar(app, 10)
+    assert app.painel_anexos.total() == 2, "soltar na janela interna também deve funcionar"
+    app.painel_anexos.limpar()
+    passo("Arrastar e soltar: arquivos soltos viram imagens (só imagens entram)")
+
     # Modelos: balões compactos que se reorganizam conforme a largura
     fluxo = app._fluxo_modelos
     chips = fluxo._itens
