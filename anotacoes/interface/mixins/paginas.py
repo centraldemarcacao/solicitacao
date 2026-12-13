@@ -19,6 +19,7 @@ import customtkinter as ctk
 
 from anotacoes import theme as T
 from anotacoes.nucleo import seguranca
+from anotacoes.nucleo.cpf import formatar_cpf, validar_cpf
 from anotacoes.nucleo.database import DIAS_LIXEIRA, BACKUPS_MANTER, validar_campos
 from anotacoes.interface.anexos import PainelAnexos
 from anotacoes.interface.icons import icone
@@ -95,12 +96,10 @@ class PaginasExtrasMixin:
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w",
         ).pack(anchor="w", pady=(2, 14))
 
-        self._rotulo(corpo, "Contato")
-        ent_contato = self._entrada(corpo, "Ex.: (84) 99999-0000")
-        ent_contato.pack(fill="x", pady=(6, 0))
+        ent_contato, err_contato, ent_cpf, err_cpf = self._campos_contato_e_cpf(corpo)
         ent_contato.insert(0, reg["contato"] or "")
-        err_contato = self._rotulo_erro(corpo)
-        self._ligar_contato(ent_contato)
+        if reg.get("cpf"):
+            ent_cpf.insert(0, formatar_cpf(reg["cpf"]))
 
         linha_nome = ctk.CTkFrame(corpo, fg_color="transparent")
         linha_nome.pack(fill="x")
@@ -148,17 +147,19 @@ class PaginasExtrasMixin:
         painel_anexos.ao_mudar = _manter_descricao_visivel
         err_desc = self._rotulo_erro(corpo, lado="bottom")
         txt_desc = ctk.CTkTextbox(
-            corpo, height=110, font=fonte(15), wrap="word",
+            corpo, height=110, font=fonte(15), wrap="word", undo=True,
             border_width=2, border_color=T.BORDA, corner_radius=10,
             fg_color=T.SUPERFICIE, text_color=T.TEXTO,
         )
         txt_desc.pack(fill="both", expand=True, pady=(6, 0))
         txt_desc.insert("1.0", reg["descricao"])
+        self._zerar_desfazer_texto(txt_desc)
         corpo_txt["txt"] = txt_desc
 
         campos = {
             "contato": (ent_contato, err_contato),
             "nome": (ent_nome, err_nome),
+            "cpf": (ent_cpf, err_cpf),
             "descricao": (txt_desc, err_desc),
             "retorno": (ent_retorno, err_retorno),
         }
@@ -167,8 +168,8 @@ class PaginasExtrasMixin:
             campo.configure(border_color=T.BORDA)
             rotulo.configure(text="")
 
-        # Ordem do Tab: Contato > Nome > Descrição > Retornar em
-        self._encadear_tab([ent_contato, ent_nome, txt_desc, ent_retorno])
+        # Ordem do Tab: Contato > CPF > Nome > Descrição > Retornar em
+        self._encadear_tab([ent_contato, ent_cpf, ent_nome, txt_desc, ent_retorno])
         for campo, rotulo in campos.values():
             campo.bind("<KeyRelease>", lambda _e, c=campo, r=rotulo: limpar_erro(c, r))
         for campo in (txt_desc, ent_nome):
@@ -181,9 +182,15 @@ class PaginasExtrasMixin:
             contato = ent_contato.get().strip()
             descricao = txt_desc.get("1.0", "end").strip()
             erros = validar_campos(nome, contato, descricao)
-            if not (nome or contato or descricao or painel_anexos.tem_itens()):
+            cpf_digitado = ent_cpf.get().strip()
+            if not (nome or contato or cpf_digitado or descricao or painel_anexos.tem_itens()):
                 erros["contato"] = "Preencha ao menos um campo."
-            lembrete = hora_retorno = None
+            lembrete = hora_retorno = cpf = None
+            try:
+                cpf = validar_cpf(cpf_digitado)
+            except ValueError as exc:
+                erros["cpf"] = ("CPF inválido." if "inválido" in str(exc)
+                                else "CPF precisa de 11 números.")
             try:
                 # mantém a data já gravada, mesmo se ela já passou; novas datas não podem ser passadas
                 texto_data = ent_retorno.get().strip()
@@ -200,7 +207,7 @@ class PaginasExtrasMixin:
                 prioridade = "Urgente" if chk_urgente.get() else "Normal"
                 alterado = self.db.atualizar(
                     reg["id"], nome, contato, descricao, lembrete, prioridade,
-                    lembrete_hora=hora_retorno)
+                    lembrete_hora=hora_retorno, cpf=cpf)
             except Exception as exc:
                 err_desc.configure(text=f"Não foi possível salvar: {exc}")
                 return
@@ -210,7 +217,7 @@ class PaginasExtrasMixin:
                 self.registrar_desfazer("edicao", {
                     "id": reg["id"], "nome": reg["nome"], "contato": reg["contato"] or "",
                     "descricao": reg["descricao"], "lembrete": reg["lembrete"],
-                    "lembrete_hora": reg.get("lembrete_hora"),
+                    "lembrete_hora": reg.get("lembrete_hora"), "cpf": reg.get("cpf"),
                     "prioridade": reg["prioridade"]}, "edição")
             self.atualizar_tudo()
             if problemas:

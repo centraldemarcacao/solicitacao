@@ -411,6 +411,7 @@ class App(FormularioMixin, HistoricoMixin, BarraLateralMixin, ResumoMixin, Atalh
             "status": self.filtro_status.get(),
             "periodo": self.filtro_periodo.get(),
             "contato": self.ent_contato.get(),
+            "cpf": self.ent_cpf.get(),
             "nome": self.ent_nome.get(),
             "descricao": self.txt_desc.get("1.0", "end").strip(),
             "retorno": self.ent_retorno.get(),
@@ -425,14 +426,15 @@ class App(FormularioMixin, HistoricoMixin, BarraLateralMixin, ResumoMixin, Atalh
         if e["busca"]:
             self.busca.entry.insert(0, e["busca"])
         self.tabela.definir_ordenacao(*self._ordem)
-        for campo, valor in ((self.ent_contato, e["contato"]), (self.ent_nome, e["nome"]),
-                             (self.ent_retorno, e["retorno"])):
+        for campo, valor in ((self.ent_contato, e["contato"]), (self.ent_cpf, e.get("cpf")),
+                             (self.ent_nome, e["nome"]), (self.ent_retorno, e["retorno"])):
             if valor:
                 campo.insert(0, valor)
         if e.get("hora"):
             self.ent_retorno.hora.insert(0, e["hora"])
         if e["descricao"]:
             self.txt_desc.insert("1.0", e["descricao"])
+        self._zerar_desfazer_texto(self.txt_desc)
         if e["urgente"]:
             self.chk_urgente.select()
         self.painel_anexos.restaurar(e.get("anexos", []))

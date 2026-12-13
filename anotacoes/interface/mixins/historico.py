@@ -51,6 +51,8 @@ from anotacoes.interface.constantes import (
 )
 
 
+from anotacoes.nucleo.cpf import formatar_cpf
+
 log = logging.getLogger(__name__)
 
 
@@ -532,6 +534,14 @@ class HistoricoMixin:
                 bloco, text=valor, font=fonte(14, "bold"), text_color=T.TEXTO,
                 anchor="w", wraplength=170,
             )).pack(anchor="w")
+
+        if reg.get("cpf"):
+            bloco = ctk.CTkFrame(meta, fg_color="transparent")
+            bloco.grid(row=1, column=0, sticky="w", pady=(10, 0))
+            ctk.CTkLabel(bloco, text="CPF", font=fonte(11, "bold"),
+                         text_color=T.TEXTO_SUAVE, anchor="w").pack(anchor="w")
+            ctk.CTkLabel(bloco, text=formatar_cpf(reg["cpf"]), font=fonte(14, "bold"),
+                         text_color=T.TEXTO, anchor="w").pack(anchor="w")
 
         if imagens:     # logo acima dos botões; em telas baixas quem encolhe é a descrição
             GaleriaImagens(janela, janela, imagens).pack(

@@ -13,7 +13,7 @@ entregue como um único `.exe` que se atualiza sozinho.
 * **Exportar e imprimir**: CSV para Excel e página de impressão.
 * **Lixeira** (30 dias) e **Backup** automático/manual com restauração.
 * **Banco protegido**: modo WAL e checagem de integridade ao abrir; se o arquivo estiver danificado, o programa oferece restaurar o último backup íntegro (o arquivo ruim é guardado, não apagado).
-* **Desfazer** (Ctrl+Z), atalhos de teclado (F1 mostra todos) e tema claro/escuro.
+* **Desfazer** (Ctrl+Z) e **Refazer** (Ctrl+Y), atalhos de teclado (F1 mostra todos) e tema claro/escuro.
 * **Imagens anexadas** (vários arquivos, Ctrl+V e captura de tela) nas solicitações e nos pacientes; apagadas junto com a anonimização.
 * **Contatos ativos**: caderno das ligações e do WhatsApp com os pacientes em acompanhamento (nome, CPF, telefone, observação e histórico).
 * **Anonimização (LGPD)**: ao marcar como *Atendida*, nome, contato e dados pessoais da descrição são apagados de forma irreversível (veja `docs/LGPD.md`).
@@ -106,7 +106,7 @@ Trabalho). Os dados (banco, backups e preferências) ficam em
 está. Se já havia uma pasta `dados` ao lado do `.exe`, ela é copiada para lá sozinha. **Copie essa pasta de vez em quando para um pen drive. Não use nuvem pública (LGPD).**
 
 Atalhos principais: `Ctrl+N` novo · `Ctrl+S` salvar · `Ctrl+F` buscar · `F2` editar ·
-`Delete` excluir · `Ctrl+Z` desfazer · `Ctrl+E` exportar · `Ctrl+P` imprimir · `Ctrl+T` tema ·
+`Delete` excluir · `Ctrl+Z` desfazer · `Ctrl+Y` refazer · `Ctrl+E` exportar · `Ctrl+P` imprimir · `Ctrl+T` tema ·
 `F1` lista de atalhos.
 
 ## Documentação

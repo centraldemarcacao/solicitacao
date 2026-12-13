@@ -192,6 +192,42 @@ def main() -> int:
     app.painel_anexos.limpar()
     passo("Arrastar e soltar: arquivos soltos viram imagens (só imagens entram)")
 
+    # Ctrl+Z / Ctrl+Y / Ctrl+A nos campos e CPF opcional no Novo registro
+    for classe, seq in (("Entry", "<Control-z>"), ("Entry", "<Control-y>"),
+                        ("Entry", "<Control-a>"), ("Text", "<Control-a>")):
+        assert app.bind_class(classe, seq), f"{classe} {seq} sem ligação"
+    assert app.bind("<Control-y>"), "Ctrl+Y (refazer) sem ligação"
+    app.txt_desc.delete("1.0", "end")
+    app.txt_desc.insert("1.0", "abc")
+    app.txt_desc._textbox.edit_separator()
+    app.txt_desc.insert("end", "def")
+    app.txt_desc._textbox.edit_separator()
+    app.txt_desc.edit_undo()
+    assert app.txt_desc.get("1.0", "end").strip() == "abc", app.txt_desc.get("1.0", "end")
+    app.txt_desc.edit_redo()
+    assert app.txt_desc.get("1.0", "end").strip() == "abcdef"
+    app.txt_desc.delete("1.0", "end")
+    app._zerar_desfazer_texto(app.txt_desc)
+    campo = app.ent_cpf._entry
+    h = app._historico_campos
+    campo.delete(0, "end")
+    h.registrar(campo)
+    for parte in ("5", "52", "529"):
+        campo.delete(0, "end"); campo.insert(0, parte); h.registrar(campo)
+    assert h.mover(campo, -1) and campo.get() == "52"
+    assert h.mover(campo, +1) and campo.get() == "529"
+    app.ent_cpf.delete(0, "end")
+    app.ent_nome.delete(0, "end")
+    app.ent_nome.insert(0, "Teste CPF Smoke")
+    app.ent_cpf.insert(0, "52998224725")
+    app.salvar_registro()
+    achados = app.db.listar(filtro="Teste CPF Smoke")
+    assert achados and app.db.obter_detalhado(achados[0][0])["cpf"] == "52998224725", "CPF não gravou"
+    for r in achados:
+        app.db._executar("DELETE FROM solicitacoes WHERE id = ?", (r[0],))
+    app.atualizar_tudo()
+    passo("Atalhos de campo (Ctrl+Z/Y/A), refazer e CPF opcional")
+
     # Modelos: balões compactos que se reorganizam conforme a largura
     fluxo = app._fluxo_modelos
     chips = fluxo._itens

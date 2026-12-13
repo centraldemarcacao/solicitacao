@@ -4,6 +4,7 @@
 Ao marcar uma solicitação como **Atendida**, no mesmo instante e sem volta:
 * **Nome** → "Paciente anonimizado".
 * **Contato** → apagado.
+* **CPF** (campo opcional do Novo registro) → apagado.
 * **Descrição** → modo **limpar** (padrão) remove CPF, CNPJ, telefones, e-mails, números longos (RG, SUS, prontuário),
   datas de nascimento e nomes; modo **apagar** troca o texto todo por "[Descrição removida na anonimização]".
 Escolha o modo em **Configurações > Segurança > Privacidade**.
