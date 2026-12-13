@@ -14,7 +14,9 @@ Modo "em espera" (formulários): as imagens só vão para o banco quando o regis
 """
 
 import logging
+import os
 import tkinter as tk
+import weakref
 from tkinter import filedialog
 from typing import Optional
 
@@ -24,6 +26,7 @@ from anotacoes import theme as T
 from anotacoes.interface.icons import icone
 from anotacoes.interface.widgets import centralizar, fonte, tornar_modal
 from anotacoes.nucleo import anexos as na
+from anotacoes.nucleo import arrastar_soltar as ad
 from anotacoes.nucleo import area_transferencia as at
 
 log = logging.getLogger(__name__)
@@ -31,6 +34,23 @@ log = logging.getLogger(__name__)
 LADO_MINIATURA = 48          # miniaturas pequenas: o painel não pode tomar o lugar da descrição
 COLUNAS = 9
 TIPOS_ARQUIVO = [("Imagens", " ".join(f"*{e}" for e in na.EXTENSOES)), ("Todos os arquivos", "*.*")]
+
+
+def _distribuir_arquivos(topo, caminhos: list) -> None:
+    """Entrega os arquivos soltos ao primeiro painel de imagens visível da janela."""
+    try:
+        for ref in list(getattr(topo, "_paineis_arrastar", [])):
+            painel = ref()
+            if painel is None:
+                continue
+            try:
+                if painel.winfo_exists() and painel.winfo_viewable():
+                    painel.receber_arquivos(caminhos)
+                    return
+            except Exception:
+                continue
+    except Exception:
+        log.debug("Falha ao entregar arquivos arrastados", exc_info=True)
 
 
 class PainelAnexos(ctk.CTkFrame):
@@ -72,6 +92,7 @@ class PainelAnexos(ctk.CTkFrame):
             self.winfo_toplevel().bind("<Control-v>", self._ao_colar, add="+")
         except Exception:
             log.debug("Atalho Ctrl+V das imagens indisponível", exc_info=True)
+        self.after(300, self._registrar_arrastar)      # a janela já existe de verdade
 
     @staticmethod
     def _botao(pai, texto, nome_icone, comando):
@@ -186,6 +207,36 @@ class PainelAnexos(ctk.CTkFrame):
         else:
             self._avisar("Não há imagem na área de transferência. Copie uma imagem ou "
                          "arquivos de imagem e tente de novo.")
+
+    def _registrar_arrastar(self) -> None:
+        """Arrastar arquivos do Explorador para a janela (Windows). Cada janela aceita arquivos
+        uma única vez; os painéis dela ficam numa lista e o que estiver visível recebe."""
+        try:
+            if not ad.disponivel() or not self.winfo_exists():
+                return
+            topo = self.winfo_toplevel()
+            lista = getattr(topo, "_paineis_arrastar", None)
+            if lista is None:
+                ok = ad.aceitar_arquivos(
+                    ad.hwnds_da_janela(topo),
+                    lambda caminhos, t=topo: t.after(10, lambda: _distribuir_arquivos(t, caminhos)))
+                if not ok:
+                    return
+                lista = topo._paineis_arrastar = []
+            if all(ref() is not self for ref in lista):
+                lista.append(weakref.ref(self))
+        except Exception:
+            log.debug("Arrastar e soltar indisponível neste painel", exc_info=True)
+
+    def receber_arquivos(self, caminhos: list) -> int:
+        """Arquivos soltos na janela: só imagens entram; pastas e outros tipos geram aviso."""
+        if self.app.esta_bloqueado() or not self._pode_anexar():
+            return 0
+        arquivos = [c for c in caminhos if os.path.isfile(c)]
+        if not arquivos:
+            self._avisar("Arraste arquivos de imagem (pastas não são aceitas).")
+            return 0
+        return self.adicionar(arquivos)
 
     def _pode_anexar(self) -> bool:
         if self.imediato and self.origem_id is None:
