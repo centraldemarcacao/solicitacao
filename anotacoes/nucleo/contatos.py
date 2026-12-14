@@ -30,6 +30,16 @@ MAX_NOME_CONTATO = 120
 MAX_CPF = 14
 MAX_TELEFONE = 30
 MAX_OBSERVACAO = 2000
+MAX_CONVENIO = 60
+TIPO_PRIMEIRA_VEZ = "1ª vez"
+TIPO_TRATAMENTO = "Tratamento"
+TIPO_CONSULTA = "Consulta"
+TIPOS_CONSULTA = (TIPO_PRIMEIRA_VEZ, TIPO_TRATAMENTO, TIPO_CONSULTA)
+# colunas acrescentadas depois da primeira versão (bancos antigos recebem por ALTER TABLE)
+COLUNAS_NOVAS_PACIENTES = {
+    "convenio": "TEXT NOT NULL DEFAULT ''",
+    "tipo_consulta": "TEXT NOT NULL DEFAULT ''",
+}
 FORMATO_QUANDO = "%Y-%m-%d %H:%M:%S"
 
 CONTATOS_SQL = """
@@ -53,14 +63,19 @@ CREATE INDEX IF NOT EXISTS idx_contatos_hist_paciente
 """
 
 
-def validar_contato(nome: str, cpf: str, telefone: str, observacao: str) -> tuple:
+def validar_contato(nome: str, cpf: str, telefone: str, observacao: str,
+                    convenio: str = "", tipo_consulta: str = "") -> tuple:
     """Limpa e valida os campos de um paciente. Nada é obrigatório, mas ao menos um campo
-    (nome, CPF ou telefone) precisa existir. Levanta ValueError com a mensagem para o usuário."""
+    (nome, CPF ou telefone) precisa existir. Convênio é texto livre; o tipo de consulta é vazio ou
+    um de TIPOS_CONSULTA. Levanta ValueError com a mensagem para o usuário.
+    Devolve (nome, cpf, telefone, observacao, convenio, tipo_consulta)."""
     from anotacoes.nucleo.util import formatar_contato, formatar_cpf   # (util importa o banco)
     nome = (nome or "").strip()
     cpf = formatar_cpf((cpf or "").strip())
     telefone = formatar_contato((telefone or "").strip())
     observacao = (observacao or "").strip()
+    convenio = " ".join((convenio or "").split())
+    tipo_consulta = (tipo_consulta or "").strip()
     if not (nome or cpf or telefone):
         raise ValueError("Informe ao menos o nome, o CPF ou o telefone.")
     if len(nome) > MAX_NOME_CONTATO:
@@ -71,7 +86,11 @@ def validar_contato(nome: str, cpf: str, telefone: str, observacao: str) -> tupl
         raise ValueError(f"O telefone aceita até {MAX_TELEFONE} caracteres.")
     if len(observacao) > MAX_OBSERVACAO:
         raise ValueError(f"A observação aceita até {MAX_OBSERVACAO} caracteres.")
-    return nome, cpf, telefone, observacao
+    if len(convenio) > MAX_CONVENIO:
+        raise ValueError(f"O convênio aceita até {MAX_CONVENIO} caracteres.")
+    if tipo_consulta and tipo_consulta not in TIPOS_CONSULTA:
+        raise ValueError("Tipo de consulta inválido: escolha 1ª vez, Tratamento ou Consulta.")
+    return nome, cpf, telefone, observacao, convenio, tipo_consulta
 
 
 def validar_interacao(tipo: str, observacao: str, quando: Optional[str]) -> tuple:
@@ -93,20 +112,25 @@ class ContatosMixin:
     Requer: self._executar, self._consultar, self._conectar."""
 
     # --- Pacientes ----------------------------------------------------
-    def criar_contato(self, nome: str, cpf: str, telefone: str, observacao: str = "") -> int:
-        nome, cpf, telefone, observacao = validar_contato(nome, cpf, telefone, observacao)
+    def criar_contato(self, nome: str, cpf: str, telefone: str, observacao: str = "",
+                      convenio: str = "", tipo_consulta: str = "") -> int:
+        nome, cpf, telefone, observacao, convenio, tipo_consulta = validar_contato(
+            nome, cpf, telefone, observacao, convenio, tipo_consulta)
         cur = self._executar(
-            "INSERT INTO contatos_pacientes (criado_em, nome, cpf, telefone, observacao) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (datetime.now().strftime(FORMATO_QUANDO), nome, cpf, telefone, observacao))
+            "INSERT INTO contatos_pacientes (criado_em, nome, cpf, telefone, observacao, "
+            "convenio, tipo_consulta) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (datetime.now().strftime(FORMATO_QUANDO), nome, cpf, telefone, observacao,
+             convenio, tipo_consulta))
         return cur.lastrowid
 
     def atualizar_contato(self, contato_id: int, nome: str, cpf: str, telefone: str,
-                          observacao: str = "") -> bool:
-        nome, cpf, telefone, observacao = validar_contato(nome, cpf, telefone, observacao)
+                          observacao: str = "", convenio: str = "", tipo_consulta: str = "") -> bool:
+        nome, cpf, telefone, observacao, convenio, tipo_consulta = validar_contato(
+            nome, cpf, telefone, observacao, convenio, tipo_consulta)
         cur = self._executar(
-            "UPDATE contatos_pacientes SET nome = ?, cpf = ?, telefone = ?, observacao = ? "
-            "WHERE id = ?", (nome, cpf, telefone, observacao, int(contato_id)))
+            "UPDATE contatos_pacientes SET nome = ?, cpf = ?, telefone = ?, observacao = ?, "
+            "convenio = ?, tipo_consulta = ? WHERE id = ?",
+            (nome, cpf, telefone, observacao, convenio, tipo_consulta, int(contato_id)))
         return cur.rowcount > 0
 
     def excluir_contato(self, contato_id: int) -> bool:
@@ -121,26 +145,26 @@ class ContatosMixin:
             conn.close()
 
     def obter_contato(self, contato_id: int):
-        """(id, criado_em, nome, cpf, telefone, observacao) ou None."""
+        """(id, criado_em, nome, cpf, telefone, observacao, convenio, tipo_consulta) ou None."""
         linhas = self._consultar(
-            "SELECT id, criado_em, nome, cpf, telefone, observacao "
+            "SELECT id, criado_em, nome, cpf, telefone, observacao, convenio, tipo_consulta "
             "FROM contatos_pacientes WHERE id = ?", (int(contato_id),))
         return linhas[0] if linhas else None
 
     def listar_contatos(self, busca: str = "") -> list:
-        """(id, nome, cpf, telefone, observacao, ultimo_contato, total_contatos).
-        Mais recentes primeiro (último contato, senão a criação). A busca ignora acentos e
-        procura no nome, no CPF e no telefone (também só pelos dígitos)."""
+        """(id, nome, cpf, telefone, observacao, ultimo_contato, total_contatos, convenio,
+        tipo_consulta). Mais recentes primeiro (último contato, senão a criação). A busca ignora
+        acentos e procura no nome, no convênio, no CPF e no telefone (também só pelos dígitos)."""
         sql = (
             "SELECT p.id, p.nome, p.cpf, p.telefone, p.observacao, "
-            "       MAX(h.quando) AS ultimo, COUNT(h.id) AS total "
+            "       MAX(h.quando) AS ultimo, COUNT(h.id) AS total, p.convenio, p.tipo_consulta "
             "FROM contatos_pacientes p LEFT JOIN contatos_historico h ON h.paciente_id = p.id ")
         params: list = []
         busca = (busca or "").strip()
         if busca:
             digitos = "".join(c for c in busca if c.isdigit())
-            termos = ["norm(p.nome) LIKE ? ESCAPE '\\'"]
-            params.append("%" + _escapar_like(normalizar(busca)) + "%")
+            termos = ["norm(p.nome) LIKE ? ESCAPE '\\'", "norm(p.convenio) LIKE ? ESCAPE '\\'"]
+            params.extend(["%" + _escapar_like(normalizar(busca)) + "%"] * 2)
             if digitos:
                 termos.append("digitos(p.cpf) LIKE ? ESCAPE '\\'")
                 termos.append("digitos(p.telefone) LIKE ? ESCAPE '\\'")

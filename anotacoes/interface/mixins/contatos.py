@@ -2,8 +2,9 @@
 contatos.py
 -----------
 Página "Contatos ativos": caderno das ligações e mensagens de WhatsApp com os pacientes em
-acompanhamento. Lista de pacientes à esquerda (nome, CPF mascarado, telefone); à direita, os dados
-do paciente escolhido e o histórico de contatos (quando, tipo, observação).
+acompanhamento. Lista de pacientes à esquerda (nome, convênio, tipo de consulta); à direita, a ficha
+do paciente escolhido (CPF mascarado, telefone, convênio, tipo de consulta, observação) e, em abas,
+o histórico de contatos (quando, tipo, observação) ou as imagens anexadas.
 
 Os dados ficam só neste computador e NÃO são anonimizados (veja nucleo/contatos.py).
 """
@@ -31,6 +32,8 @@ from anotacoes.nucleo.util import formatar_cpf, mascarar_cpf, plural
 log = logging.getLogger(__name__)
 
 FORMATO_TELA = "%d/%m/%Y %H:%M"
+SEM_TIPO = "Nenhum"                     # opção do seletor de tipo de consulta (campo opcional)
+ABA_HISTORICO, ABA_IMAGENS = "Histórico", "Imagens"
 
 
 def quando_para_tela(quando: str) -> str:
@@ -90,7 +93,8 @@ class ContatosMixin:
         self.lbl_contagem_contatos.pack(side="bottom", anchor="w", pady=(8, 0))
         self.tabela_contatos = TabelaRegistros(
             esquerda,
-            [("nome", "Nome", 170, True), ("cpf", "CPF", 120, False), ("tel", "Telefone", 130, False)],
+            [("nome", "Nome", 170, True), ("convenio", "Convênio", 100, False),
+             ("tipo", "Consulta", 90, False)],
             self._px, ao_selecionar=self._escolheu_contato, ao_duplo_clique=lambda _i: self.editar_contato())
         self.tabela_contatos.pack(fill="both", expand=True)
 
@@ -101,21 +105,33 @@ class ContatosMixin:
         topo = ctk.CTkFrame(direita, fg_color="transparent")
         topo.pack(fill="x", padx=20, pady=(18, 4))
         self.lbl_contato_nome = ctk.CTkLabel(topo, text="", font=fonte(20, "bold"),
-                                             text_color=T.TEXTO, anchor="w")
+                                             text_color=T.TEXTO, anchor="w", wraplength=440)
         self.lbl_contato_nome.pack(anchor="w")
-        linha_dados = ctk.CTkFrame(topo, fg_color="transparent")
-        linha_dados.pack(fill="x", pady=(2, 0))
-        self.lbl_contato_dados = ctk.CTkLabel(linha_dados, text="", font=fonte(13),
-                                              text_color=T.TEXTO_SUAVE, anchor="w")
-        self.lbl_contato_dados.pack(side="left")
+        # ficha em duas colunas: cada dado tem um título pequeno e o valor logo abaixo
+        grade = ctk.CTkFrame(topo, fg_color="transparent")
+        grade.pack(fill="x", pady=(10, 0))
+        grade.grid_columnconfigure(0, weight=1, uniform="ficha")
+        grade.grid_columnconfigure(1, weight=1, uniform="ficha")
+        celula_cpf = self._celula_ficha(grade, "CPF", 0, 0)
+        self.lbl_contato_cpf = celula_cpf[0]
         self.btn_cpf = ctk.CTkButton(
-            linha_dados, text="Mostrar CPF", width=104, height=26, corner_radius=8,
+            celula_cpf[1], text="Mostrar CPF", width=96, height=24, corner_radius=8,
             font=fonte(12, "bold"), fg_color="transparent", text_color=T.TEAL,
             hover_color=T.TEAL_CLARO, command=self._alternar_cpf)
-        self.btn_cpf.pack(side="left", padx=(8, 0))
+        self.btn_cpf.pack(side="left", padx=(6, 0))
+        self.lbl_contato_tel = self._celula_ficha(grade, "Telefone", 0, 1)[0]
+        self.lbl_contato_convenio = self._celula_ficha(grade, "Convênio", 1, 0)[0]
+        self.lbl_contato_tipo = self._celula_ficha(grade, "Tipo de consulta", 1, 1)[0]
+        self.lbl_obs_titulo = ctk.CTkLabel(topo, text="OBSERVAÇÃO", font=fonte(11, "bold"),
+                                           text_color=T.TEXTO_SUAVE, anchor="w")
+        self.lbl_obs_titulo.pack(anchor="w", pady=(10, 0))
         self.lbl_contato_obs = ctk.CTkLabel(topo, text="", font=fonte(13), text_color=T.TEXTO,
-                                            anchor="w", wraplength=420)
-        self.lbl_contato_obs.pack(anchor="w", pady=(6, 0))
+                                            anchor="w", wraplength=440)
+        self.lbl_contato_obs.pack(anchor="w")
+        try:        # várias linhas alinhadas à esquerda (o padrão do rótulo é centralizado)
+            self.lbl_contato_obs._label.configure(justify="left")
+        except Exception:
+            log.debug("Não foi possível alinhar a observação à esquerda", exc_info=True)
 
         botoes = ctk.CTkFrame(direita, fg_color="transparent")
         botoes.pack(fill="x", padx=20, pady=(8, 10))
@@ -140,22 +156,49 @@ class ContatosMixin:
             b.pack(side="right", padx=(8, 0))
             self._botoes_contato.append(b)
 
+        self.seg_painel = ctk.CTkSegmentedButton(
+            direita, values=[ABA_HISTORICO, ABA_IMAGENS], height=34, font=fonte(13, "bold"),
+            command=self._trocar_painel)
+        self.seg_painel.pack(fill="x", padx=20, pady=(0, 10))
+        self.seg_painel.set(ABA_HISTORICO)
+        self.area_painel = ctk.CTkFrame(direita, fg_color="transparent")
+        self.area_painel.pack(fill="both", expand=True, padx=20, pady=(0, 18))
         self.painel_anexos_contato = PainelAnexos(
-            direita, self, na.ORIGEM_CONTATO, imediato=True,
+            self.area_painel, self, na.ORIGEM_CONTATO, imediato=True,
             aviso="As imagens ficam só neste computador e saem junto com o paciente, ao excluí-lo.")
-        self.painel_anexos_contato.pack(fill="x", padx=20, pady=(0, 10))
-
         self.tabela_historico = TabelaRegistros(
-            direita,
+            self.area_painel,
             [("quando", "Quando", 140, False), ("tipo", "Tipo", 100, False),
              ("obs", "Observação", 260, True)],
             self._px, ao_duplo_clique=self.editar_interacao)
-        self.tabela_historico.pack(fill="both", expand=True, padx=20, pady=(0, 18))
+        self.tabela_historico.pack(fill="both", expand=True)
 
         self._cpf_visivel = False
         self._contato_atual = None
         self._mostrar_contato(None)
         return pagina
+
+    @staticmethod
+    def _celula_ficha(pai, titulo: str, linha: int, coluna: int):
+        """Título pequeno + valor. Devolve (rótulo do valor, linha onde o valor mora)."""
+        celula = ctk.CTkFrame(pai, fg_color="transparent")
+        celula.grid(row=linha, column=coluna, sticky="w", padx=(0, 12), pady=(0, 8))
+        ctk.CTkLabel(celula, text=titulo.upper(), font=fonte(11, "bold"),
+                     text_color=T.TEXTO_SUAVE, anchor="w").pack(anchor="w")
+        valor = ctk.CTkFrame(celula, fg_color="transparent")
+        valor.pack(anchor="w")
+        rotulo = ctk.CTkLabel(valor, text="", font=fonte(14), text_color=T.TEXTO, anchor="w")
+        rotulo.pack(side="left")
+        return rotulo, valor
+
+    def _trocar_painel(self, aba: str) -> None:
+        """Alterna a área de baixo entre o histórico de contatos e as imagens do paciente."""
+        self.tabela_historico.pack_forget()
+        self.painel_anexos_contato.pack_forget()
+        if aba == ABA_IMAGENS:
+            self.painel_anexos_contato.pack(fill="x")
+        else:
+            self.tabela_historico.pack(fill="both", expand=True)
 
     # ==================================================================
     # Atualização
@@ -171,7 +214,7 @@ class ContatosMixin:
             return
         manter = selecionar if selecionar is not None else self._contato_atual
         self.tabela_contatos.preencher([
-            (str(c[0]), (c[1] or "Sem nome", mascarar_cpf(c[2]) if c[2] else "", c[3]), "neutra")
+            (str(c[0]), (c[1] or "Sem nome", c[7] or "—", c[8] or "—"), "neutra")
             for c in linhas])
         if linhas:
             self.tabela_contatos.esconder_vazio()
@@ -210,22 +253,25 @@ class ContatosMixin:
         if not dados:
             self._contato_atual = None
             self.lbl_contato_nome.configure(text="Nenhum paciente escolhido")
-            self.lbl_contato_dados.configure(text="Escolha um paciente na lista para ver o histórico.")
-            self.lbl_contato_obs.configure(text="")
+            for rotulo in (self.lbl_contato_cpf, self.lbl_contato_tel,
+                           self.lbl_contato_convenio, self.lbl_contato_tipo):
+                rotulo.configure(text="—", text_color=T.TEXTO_SUAVE)
+            self.lbl_contato_obs.configure(text="Escolha um paciente na lista para ver o histórico.",
+                                           text_color=T.TEXTO_SUAVE)
             self.btn_cpf.configure(state="disabled", text="Mostrar CPF")
             self.tabela_historico.preencher([])
             self.tabela_historico.mostrar_vazio("Sem paciente escolhido", "O histórico aparece aqui.")
             self.painel_anexos_contato.carregar(None)
             return
-        _id, _criado, nome, cpf, telefone, obs = dados
-        partes = []
-        if cpf:
-            partes.append("CPF " + (formatar_cpf(cpf) if self._cpf_visivel else mascarar_cpf(cpf)))
-        if telefone:
-            partes.append(telefone)
+        _id, _criado, nome, cpf, telefone, obs, convenio, tipo = dados
         self.lbl_contato_nome.configure(text=nome or "Sem nome")
-        self.lbl_contato_dados.configure(text=" • ".join(partes) or "Sem CPF nem telefone")
-        self.lbl_contato_obs.configure(text=obs)
+        cpf_texto = (formatar_cpf(cpf) if self._cpf_visivel else mascarar_cpf(cpf)) if cpf else ""
+        for rotulo, valor in ((self.lbl_contato_cpf, cpf_texto), (self.lbl_contato_tel, telefone),
+                              (self.lbl_contato_convenio, convenio), (self.lbl_contato_tipo, tipo)):
+            rotulo.configure(text=valor or "Não informado",
+                             text_color=T.TEXTO if valor else T.TEXTO_SUAVE)
+        self.lbl_contato_obs.configure(text=obs or "Sem observação",
+                                       text_color=T.TEXTO if obs else T.TEXTO_SUAVE)
         self.btn_cpf.configure(state="normal" if cpf else "disabled",
                                text="Ocultar CPF" if self._cpf_visivel else "Mostrar CPF")
         self.painel_anexos_contato.carregar(_id)
@@ -254,14 +300,16 @@ class ContatosMixin:
         if dados:
             DialogoContato(self, dados, self._salvar_contato)
 
-    def _salvar_contato(self, contato_id, nome, cpf, telefone, observacao, anexos=None):
+    def _salvar_contato(self, contato_id, nome, cpf, telefone, observacao, anexos=None,
+                        convenio="", tipo_consulta=""):
         """Grava (novo ou edição). Devolve None se deu certo, ou a mensagem de erro.
         `anexos`: painel de imagens do diálogo (gravadas junto, só se o paciente foi salvo)."""
         try:
             if contato_id is None:
-                novo = self.db.criar_contato(nome, cpf, telefone, observacao)
+                novo = self.db.criar_contato(nome, cpf, telefone, observacao, convenio, tipo_consulta)
             else:
-                self.db.atualizar_contato(contato_id, nome, cpf, telefone, observacao)
+                self.db.atualizar_contato(contato_id, nome, cpf, telefone, observacao,
+                                          convenio, tipo_consulta)
                 novo = contato_id
         except ValueError as exc:
             return str(exc)
@@ -386,7 +434,7 @@ class DialogoContato(_JanelaBase):
         self._app, self._dados, self._ao_salvar = app, dados, ao_salvar
         self.title("Editar paciente" if dados else "Novo paciente")
         self.resizable(False, False)
-        centralizar(self, app, 500, 690)
+        centralizar(self, app, 500, 790)
         tornar_modal(self, app)
         ctk.CTkFrame(self, fg_color=T.TEAL, height=6, corner_radius=0).pack(fill="x")
         corpo = ctk.CTkFrame(self, fg_color="transparent")
@@ -399,6 +447,13 @@ class DialogoContato(_JanelaBase):
         self.ent_cpf = self._entrada(corpo, "000.000.000-00")
         self._rotulo(corpo, "Telefone")
         self.ent_tel = self._entrada(corpo, "(85) 99999-0000")
+        self._rotulo(corpo, "Convênio")
+        self.ent_convenio = self._entrada(corpo, "Ex.: SUS, Unimed, Particular")
+        self._rotulo(corpo, "Tipo de consulta")
+        self.seg_consulta = ctk.CTkSegmentedButton(
+            corpo, values=[SEM_TIPO, *nc.TIPOS_CONSULTA], height=38, font=fonte(13, "bold"))
+        self.seg_consulta.pack(fill="x", pady=(4, 0))
+        self.seg_consulta.set(SEM_TIPO)
         self._rotulo(corpo, "Observação")
         self.txt_obs = self._caixa(corpo, 90)
         self._rotulo(corpo, "Imagens")
@@ -412,6 +467,8 @@ class DialogoContato(_JanelaBase):
             self.ent_cpf.insert(0, dados[3])
             self.ent_tel.insert(0, dados[4])
             self.txt_obs.insert("1.0", dados[5])
+            self.ent_convenio.insert(0, dados[6])
+            self.seg_consulta.set(dados[7] or SEM_TIPO)
         self.ent_cpf.bind("<FocusOut>", lambda _e: self._formatar_cpf(), add="+")
         app._ligar_contato(self.ent_tel)        # máscara de telefone ao sair do campo
         self._rodape(self._salvar)
@@ -427,7 +484,9 @@ class DialogoContato(_JanelaBase):
     def _salvar(self) -> None:
         erro = self._ao_salvar(
             self._dados[0] if self._dados else None, self.ent_nome.get(), self.ent_cpf.get(),
-            self.ent_tel.get(), self.txt_obs.get("1.0", "end"), self.painel_anexos)
+            self.ent_tel.get(), self.txt_obs.get("1.0", "end"), self.painel_anexos,
+            convenio=self.ent_convenio.get(),
+            tipo_consulta="" if self.seg_consulta.get() in (SEM_TIPO, "") else self.seg_consulta.get())
         if erro:
             self.lbl_erro.configure(text=erro)
         else:

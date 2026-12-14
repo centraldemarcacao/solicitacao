@@ -32,7 +32,7 @@ from typing import Iterable, List, Optional, Tuple
 from anotacoes.caminhos import empacotado, pasta_programa
 from anotacoes.nucleo import lgpd, seguranca
 from anotacoes.nucleo.anexos import ANEXOS_SQL, AnexosMixin
-from anotacoes.nucleo.contatos import CONTATOS_SQL, ContatosMixin
+from anotacoes.nucleo.contatos import COLUNAS_NOVAS_PACIENTES, CONTATOS_SQL, ContatosMixin
 from anotacoes.nucleo.cpf import somente_digitos, validar_cpf
 from anotacoes.nucleo.pausas import interpretar_horario
 
@@ -394,6 +394,10 @@ class Database(ContatosMixin, AnexosMixin):
             conn.executescript(SCHEMA_SQL)
             conn.executescript(CONTATOS_SQL)
             conn.executescript(ANEXOS_SQL)
+            pacientes = {linha[1] for linha in conn.execute("PRAGMA table_info(contatos_pacientes)")}
+            for coluna, definicao in COLUNAS_NOVAS_PACIENTES.items():
+                if coluna not in pacientes:
+                    conn.execute(f"ALTER TABLE contatos_pacientes ADD COLUMN {coluna} {definicao}")
             existentes = {linha[1] for linha in conn.execute("PRAGMA table_info(solicitacoes)")}
             for coluna, definicao in COLUNAS_NOVAS.items():
                 if coluna not in existentes:

@@ -262,6 +262,18 @@ def main() -> int:
     processar(app)
     assert app.tabela_contatos.tree.selection() == (str(cid),), "paciente não ficou escolhido"
     assert len(app.tabela_historico.tree.get_children()) == 1, "histórico não apareceu"
+    assert app._salvar_contato(cid, "Paciente Teste", "52998224725", "85999998888", "obs\nsegunda linha",
+                               None, "Unimed", "1ª vez") is None
+    processar(app)
+    assert app.lbl_contato_convenio.cget("text") == "Unimed" and app.lbl_contato_tipo.cget("text") == "1ª vez"
+    assert app.tabela_contatos.tree.item(str(cid), "values")[1:] == ("Unimed", "1ª vez")
+    assert app.tabela_historico.winfo_viewable() and not app.painel_anexos_contato.winfo_viewable()
+    app._trocar_painel("Imagens")
+    processar(app)
+    assert app.painel_anexos_contato.winfo_viewable() and not app.tabela_historico.winfo_viewable(), "aba Imagens"
+    app._trocar_painel("Histórico")
+    processar(app)
+    assert app.tabela_historico.winfo_viewable(), "aba Histórico"
     dlg = contatos_gui.DialogoContato(app, app.db.obter_contato(cid), app._salvar_contato)
     processar(app)
     from PIL import Image as _I
