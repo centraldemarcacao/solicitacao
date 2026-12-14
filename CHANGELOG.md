@@ -4,6 +4,7 @@ Formato: versão mais recente primeiro. As versões são publicadas em **Release
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
 ## 3.5.0 — Imagens anexadas
+* **Contatos ativos**: novos campos **Convênio** (texto livre; a busca também encontra por ele) e **Tipo de consulta** (1ª vez, Tratamento ou Consulta), ambos opcionais, no cadastro, na edição, na ficha e na lista. A ficha do paciente foi reorganizada em blocos (CPF, telefone, convênio, tipo de consulta, observação com quebras de linha alinhadas à esquerda) e o histórico e as imagens passaram a abas, dando mais espaço a cada um. Bancos antigos ganham as colunas sozinhos.
 * **Modelos de anotação**: cada modelo agora aceita até 2000 caracteres (antes 300, e o excedente era cortado sem aviso); acima disso o programa avisa. A caixa cresce com o texto, a lista rola e os botões Salvar/Cancelar ficam sempre visíveis.
 * **Revisão geral**: rótulo do campo CPF simplificado (sem "opcional"); análise estática (bugbear, erros de sintaxe, imports) e testes sem problemas encontrados.
 * **CPF no Novo registro (opcional)**: campo "CPF" ao lado do Contato, também na edição. Máscara 000.000.000-00, validação dos dígitos (aviso no campo se estiver errado) e gravação só com números. Mostra nos detalhes e a busca do Histórico encontra por CPF (com ou sem pontuação). É dado pessoal: **é apagado junto com nome e contato quando a solicitação é atendida** (anonimização), nos backups e no modo de anonimização ligado depois. Não vai para a exportação CSV. O aviso de CPF digitado na descrição continua.

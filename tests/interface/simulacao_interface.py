@@ -1658,10 +1658,27 @@ check(app._salvar_contato(None, "", "", "", "") is not None, "contatos: precisa 
 check(app._salvar_contato(None, "Maria A. Souza", "52998224725", "85999998888", "prefere à tarde") is None, "contatos: paciente salvo")
 cid = app.db.listar_contatos()[0][0]
 check(app._contato_atual == cid and app.lbl_contato_nome.cget("text") == "Maria A. Souza", "contatos: paciente recém-salvo fica escolhido")
-check("529.***.***-25" in app.lbl_contato_dados.cget("text") and "(85) 99999-8888" in app.lbl_contato_dados.cget("text"), "contatos: CPF mascarado e telefone com máscara")
+check("529.***.***-25" in app.lbl_contato_cpf.cget("text") and "(85) 99999-8888" in app.lbl_contato_tel.cget("text"), "contatos: CPF mascarado e telefone com máscara")
 app._alternar_cpf()
-check("529.982.247-25" in app.lbl_contato_dados.cget("text"), "contatos: 'Mostrar CPF' revela o número")
+check("529.982.247-25" in app.lbl_contato_cpf.cget("text"), "contatos: 'Mostrar CPF' revela o número")
 app._alternar_cpf()
+check(app.lbl_contato_convenio.cget("text") == "Não informado" and app.lbl_contato_tipo.cget("text") == "Não informado", "contatos: convênio e tipo vazios aparecem como 'Não informado'")
+# convênio e tipo de consulta (opcionais)
+check(app._salvar_contato(cid, "Maria A. Souza", "52998224725", "85999998888", "prefere à tarde", None, "Unimed", "1ª vez") is None, "contatos: edita com convênio e tipo")
+check(app.lbl_contato_convenio.cget("text") == "Unimed" and app.lbl_contato_tipo.cget("text") == "1ª vez", "contatos: ficha mostra convênio e tipo de consulta")
+check(app.tabela_contatos.tree.rows[str(cid)]["values"][1:] == ("Unimed", "1ª vez"), "contatos: lista mostra convênio e tipo")
+check(app._salvar_contato(cid, "Maria A. Souza", "52998224725", "85999998888", "x", None, "A" * 61, "") is not None, "contatos: convênio grande demais é recusado")
+check(app._salvar_contato(cid, "Maria A. Souza", "52998224725", "85999998888", "x", None, "", "Outro") is not None, "contatos: tipo de consulta inválido é recusado")
+app.editar_contato(); dce = app.kids[-1]
+check(dce.ent_convenio.get() == "Unimed" and dce.seg_consulta.get() == "1ª vez", "contatos: editar traz convênio e tipo")
+dce.seg_consulta.set("Nenhum"); dce.ent_convenio.delete(0, "end"); dce._salvar()
+check(app.db.obter_contato(cid)[6:] == ("", ""), "contatos: 'Nenhum' limpa o tipo de consulta")
+app._salvar_contato(cid, "Maria A. Souza", "52998224725", "85999998888", "prefere à tarde", None, "", "")
+# abas Histórico / Imagens
+app.seg_painel.set("Imagens"); app._trocar_painel("Imagens")
+check(app.painel_anexos_contato.mapped and not app.tabela_historico.mapped, "contatos: aba Imagens mostra só as imagens")
+app.seg_painel.set("Histórico"); app._trocar_painel("Histórico")
+check(app.tabela_historico.mapped and not app.painel_anexos_contato.mapped, "contatos: aba Histórico mostra só o histórico")
 check(app._salvar_interacao(None, "WhatsApp", "", "Confirmou a consulta") is None, "contatos: WhatsApp anotado")
 check(app._salvar_interacao(None, "Ligação", "01/12/2026 10:00", "Não atendeu") is None, "contatos: ligação anotada com data própria")
 check(app._salvar_interacao(None, "Ligação", "ontem", "x") == "Use data e hora assim: 04/12/2026 08:30.", "contatos: data inválida é recusada")
@@ -1697,6 +1714,7 @@ def _arq(nome, tam=(60, 40), cor=(20, 120, 200)):
     c = os.path.join(_pasta_img, nome); _PIL.new("RGB", tam, cor).save(c); return c
 fd_ = sys.modules["tkinter.filedialog"]
 app.mostrar_pagina("contatos"); app._mostrar_contato(cid)
+app.seg_painel.set("Imagens"); app._trocar_painel("Imagens")   # as imagens ficam numa aba própria
 pc = app.painel_anexos_contato; pc.dead = False   # (a simulação deixou a página antiga "morta" após os testes de tema)
 check(pc.origem_id == cid and pc.total() == 0 and "0/10" in pc.lbl_titulo.cget("text"), "imagens: painel do paciente começa vazio")
 fd_.CAMINHO["varios"] = (_arq("a.png"), _arq("b.png", cor=(200, 0, 0)))

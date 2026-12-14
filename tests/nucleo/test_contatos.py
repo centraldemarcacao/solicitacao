@@ -40,6 +40,34 @@ class TestPacientes(BaseContatos):
             self.db.criar_contato("A" * (nc.MAX_NOME_CONTATO + 1), "", "")
         self.assertTrue(self.db.criar_contato("", "", "(85) 3333-4444"))  # só o telefone basta
 
+    def test_convenio_e_tipo_de_consulta(self):
+        cid = self.db.criar_contato("Ana", "", "1", "", "  Unimed   Fortaleza ", "Tratamento")
+        c = self.db.obter_contato(cid)
+        self.assertEqual(c[6:], ("Unimed Fortaleza", "Tratamento"))
+        self.assertEqual(self.db.listar_contatos()[0][7:], ("Unimed Fortaleza", "Tratamento"))
+        self.assertEqual([r[1] for r in self.db.listar_contatos("unimed")], ["Ana"])   # busca por convênio
+        self.assertEqual(self.db.listar_contatos("sus"), [])
+        self.assertTrue(self.db.atualizar_contato(cid, "Ana", "", "1", "", "SUS", ""))
+        self.assertEqual(self.db.obter_contato(cid)[6:], ("SUS", ""))
+        self.assertEqual(self.db.obter_contato(self.db.criar_contato("Bia", "", "2"))[6:], ("", ""))
+        for tipo in nc.TIPOS_CONSULTA:
+            self.assertTrue(self.db.criar_contato("T", "", "3", "", "", tipo))
+        with self.assertRaises(ValueError):
+            self.db.criar_contato("X", "", "1", "", "", "Retorno")
+        with self.assertRaises(ValueError):
+            self.db.criar_contato("X", "", "1", "", "C" * (nc.MAX_CONVENIO + 1))
+
+    def test_banco_antigo_ganha_as_colunas(self):
+        caminho = os.path.join(self.tmp.name, "antigo.db")
+        conn = sqlite3.connect(caminho)
+        conn.executescript("CREATE TABLE contatos_pacientes (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                           "criado_em TEXT NOT NULL, nome TEXT NOT NULL DEFAULT '', cpf TEXT NOT NULL "
+                           "DEFAULT '', telefone TEXT NOT NULL DEFAULT '', observacao TEXT NOT NULL DEFAULT '');"
+                           "INSERT INTO contatos_pacientes (criado_em, nome) VALUES ('2026-01-01 10:00:00', 'Velho');")
+        conn.commit(); conn.close()
+        db = Database(caminho)
+        self.assertEqual(db.obter_contato(1)[2:], ("Velho", "", "", "", "", ""))
+
     def test_atualizar_e_excluir(self):
         cid = self.db.criar_contato("Ana", "", "1")
         self.assertTrue(self.db.atualizar_contato(cid, "Ana Lima", "", "2", "nova"))
