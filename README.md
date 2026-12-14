@@ -15,7 +15,7 @@ entregue como um único `.exe` que se atualiza sozinho.
 * **Banco protegido**: modo WAL e checagem de integridade ao abrir; se o arquivo estiver danificado, o programa oferece restaurar o último backup íntegro (o arquivo ruim é guardado, não apagado).
 * **Desfazer** (Ctrl+Z) e **Refazer** (Ctrl+Y), atalhos de teclado (F1 mostra todos) e tema claro/escuro.
 * **Imagens anexadas** (vários arquivos, Ctrl+V e captura de tela) nas solicitações e nos pacientes; apagadas junto com a anonimização.
-* **Contatos ativos**: caderno das ligações e do WhatsApp com os pacientes em acompanhamento (nome, CPF, telefone, observação e histórico).
+* **Contatos ativos**: caderno das ligações e do WhatsApp com os pacientes em acompanhamento (nome, CPF, telefone, convênio, tipo de consulta, observação e histórico).
 * **Anonimização (LGPD)**: ao marcar como *Atendida*, nome, contato e dados pessoais da descrição são apagados de forma irreversível (veja `docs/LGPD.md`).
 * **Sem nuvem**: nenhum dado sai do computador (sem Supabase nem contas).
 * **Alertas de pausa**: avisos às 14:40 (NR 17), 17:00 (lanche) e 18:10 (NR 17); horários editáveis e liga/desliga no sino do menu (Ctrl + L). O aviso de retorno agendado (data + horário) fica sempre ativo.
