@@ -4,6 +4,7 @@ Formato: versão mais recente primeiro. As versões são publicadas em **Release
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
 ## 3.5.0 — Imagens anexadas
+* **Modelos de anotação**: cada modelo agora aceita até 2000 caracteres (antes 300, e o excedente era cortado sem aviso); acima disso o programa avisa. A caixa cresce com o texto, a lista rola e os botões Salvar/Cancelar ficam sempre visíveis.
 * **Revisão geral**: rótulo do campo CPF simplificado (sem "opcional"); análise estática (bugbear, erros de sintaxe, imports) e testes sem problemas encontrados.
 * **CPF no Novo registro (opcional)**: campo "CPF" ao lado do Contato, também na edição. Máscara 000.000.000-00, validação dos dígitos (aviso no campo se estiver errado) e gravação só com números. Mostra nos detalhes e a busca do Histórico encontra por CPF (com ou sem pontuação). É dado pessoal: **é apagado junto com nome e contato quando a solicitação é atendida** (anonimização), nos backups e no modo de anonimização ligado depois. Não vai para a exportação CSV. O aviso de CPF digitado na descrição continua.
 * **Atalhos**: novo **Ctrl+Y (refazer)**, que repete o que o Ctrl+Z desfez (status, exclusão e edição). Dentro de um campo de texto, Ctrl+Z/Ctrl+Y agora desfazem/refazem a **digitação** daquele campo (antes não faziam nada) e **Ctrl+A seleciona tudo** (o Tk no Windows não fazia). Campos de senha (PIN) nunca entram nesse histórico. Anonimizar um registro também apaga dele as pilhas de desfazer/refazer.

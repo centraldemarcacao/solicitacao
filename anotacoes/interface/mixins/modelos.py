@@ -93,6 +93,18 @@ class DialogoModelos(ctk.CTkToplevel):
         self.transient(pai)
 
         ctk.CTkFrame(self, fg_color=T.TEAL, height=6, corner_radius=0).pack(fill="x")
+        botoes = ctk.CTkFrame(self, fg_color="transparent")
+        botoes.pack(fill="x", padx=28, pady=(8, 22), side="bottom")
+        ctk.CTkButton(botoes, text="Salvar", width=110, height=42, font=fonte(14, "bold"),
+                      fg_color=T.TEAL, hover_color=T.TEAL_ESCURO, text_color=T.SOBRE_COR,
+                      command=self._salvar).pack(side="right")
+        ctk.CTkButton(botoes, text="Cancelar", width=110, height=42, font=fonte(14, "bold"),
+                      fg_color="transparent", text_color=T.TEXTO, border_width=2,
+                      border_color=T.BORDA_FORTE, hover_color=T.FUNDO,
+                      command=self.destroy).pack(side="right", padx=(0, 10))
+        ctk.CTkButton(botoes, text="Restaurar padrão", width=140, height=42, font=fonte(13, "bold"),
+                      fg_color="transparent", text_color=T.TEXTO_SUAVE, hover_color=T.FUNDO,
+                      command=self._restaurar).pack(side="left")
         corpo = ctk.CTkFrame(self, fg_color="transparent")
         corpo.pack(fill="both", expand=True, padx=28, pady=(20, 0))
         ctk.CTkLabel(corpo, text="Modelos de anotação", font=fonte(19, "bold"),
@@ -105,8 +117,13 @@ class DialogoModelos(ctk.CTkToplevel):
             font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=570,
         )).pack(anchor="w", pady=(4, 10))
 
-        self._quadro = ctk.CTkFrame(corpo, fg_color="transparent")
-        self._quadro.pack(fill="x")
+        rolavel = getattr(ctk, "CTkScrollableFrame", None)
+        if rolavel is not None:
+            self._quadro = rolavel(corpo, fg_color="transparent", height=self._altura_quadro())
+            self._quadro.pack(fill="both", expand=True)
+        else:
+            self._quadro = ctk.CTkFrame(corpo, fg_color="transparent")
+            self._quadro.pack(fill="x")
         self._linhas = []
         for m in modelos:
             self._nova_linha(m["titulo"], m["texto"])
@@ -120,21 +137,16 @@ class DialogoModelos(ctk.CTkToplevel):
                                      text_color=T.VERMELHO, anchor="w", wraplength=570)
         self.lbl_erro.pack(anchor="w", pady=(8, 0))
 
-        botoes = ctk.CTkFrame(self, fg_color="transparent")
-        botoes.pack(fill="x", padx=28, pady=(8, 22), side="bottom")
-        ctk.CTkButton(botoes, text="Salvar", width=110, height=42, font=fonte(14, "bold"),
-                      fg_color=T.TEAL, hover_color=T.TEAL_ESCURO, text_color=T.SOBRE_COR,
-                      command=self._salvar).pack(side="right")
-        ctk.CTkButton(botoes, text="Cancelar", width=110, height=42, font=fonte(14, "bold"),
-                      fg_color="transparent", text_color=T.TEXTO, border_width=2,
-                      border_color=T.BORDA_FORTE, hover_color=T.FUNDO,
-                      command=self.destroy).pack(side="right", padx=(0, 10))
-        ctk.CTkButton(botoes, text="Restaurar padrão", width=140, height=42, font=fonte(13, "bold"),
-                      fg_color="transparent", text_color=T.TEXTO_SUAVE, hover_color=T.FUNDO,
-                      command=self._restaurar).pack(side="left")
         self.bind("<Escape>", lambda _e: self.destroy())
         self._atualizar_botao_novo()
         self._ajustar_altura()
+
+    def _altura_quadro(self) -> int:
+        """Altura da lista de modelos: cabe na tela (a lista rola se passar)."""
+        try:
+            return max(200, min(430, self.winfo_screenheight() - 420))
+        except Exception:
+            return 300
 
     def _ajustar_altura(self) -> None:
         """A janela cresce com o número de modelos (cada texto ocupa algumas linhas), até o limite da tela."""
@@ -164,9 +176,24 @@ class DialogoModelos(ctk.CTkToplevel):
             ent_t.insert(0, titulo)
         if texto:
             ent_x.insert("1.0", regras.quebrar_campos(texto))
+        ent_x.bind("<KeyRelease>", lambda _e, x=ent_x: self._crescer_caixa(x), add="+")
+        self._crescer_caixa(ent_x)
         item = (linha, ent_t, ent_x)
         botao.configure(command=lambda i=item: self._remover(i))
         self._linhas.append(item)
+
+    def _crescer_caixa(self, caixa) -> None:
+        """A caixa do modelo cresce com o texto (até 7 linhas; depois rola)."""
+        try:
+            interno = getattr(caixa, "_textbox", caixa)
+            contagem = interno.count("1.0", "end", "displaylines")
+            linhas = max(1, int(contagem[0] if contagem else 1))
+            alvo = max(ALTURA_TEXTO, min(linhas, 7) * 22 + 24)
+            if abs(alvo - getattr(caixa, "_altura_modelo", 0)) >= 4:
+                caixa._altura_modelo = alvo
+                caixa.configure(height=alvo)
+        except Exception:
+            log.debug("Não foi possível ajustar a caixa do modelo", exc_info=True)
 
     def _valores(self) -> list:
         return [{"titulo": t.get(), "texto": x.get("1.0", "end").strip()} for _l, t, x in self._linhas]
@@ -209,6 +236,11 @@ class DialogoModelos(ctk.CTkToplevel):
                 self.lbl_erro.configure(text="Preencha o título e o texto de cada modelo "
                                              "(ou remova a linha).")
                 return
+        longo = next((m["titulo"] for m in preenchidos if len(m["texto"]) > regras.MAX_TEXTO), None)
+        if longo is not None:
+            self.lbl_erro.configure(text=f"O modelo \"{longo.strip()}\" passa de {regras.MAX_TEXTO} "
+                                         "caracteres. Encurte o texto para salvar.")
+            return
         validos = regras.validar_modelos(preenchidos)
         if len(validos) < len(preenchidos):
             self.lbl_erro.configure(text="Há títulos repetidos. Use um título diferente em cada modelo.")
