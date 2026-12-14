@@ -11,7 +11,7 @@ from typing import Any, List, Optional
 
 MAX_MODELOS = 10
 MAX_TITULO = 24
-MAX_TEXTO = 300
+MAX_TEXTO = 2000   # igual ao limite das Anotações Copiáveis (MAX_DESCRICAO)
 
 MODELOS_PADRAO = (
     {"titulo": "Água", "texto": "Solicita água."},

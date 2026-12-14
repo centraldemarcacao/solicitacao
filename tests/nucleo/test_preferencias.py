@@ -74,7 +74,7 @@ class TestModelos(unittest.TestCase):
 
     def test_descarta_itens_ruins_repetidos_e_limita(self):
         lixo = [{"titulo": "A", "texto": "a"}, {"titulo": "a", "texto": "outra"}, 3, {"titulo": ""},
-                {"titulo": "B", "texto": "  "}, {"titulo": "C" * 80, "texto": "t" * 999}]
+                {"titulo": "B", "texto": "  "}, {"titulo": "C" * 80, "texto": "t" * (modelos.MAX_TEXTO + 500)}]
         r = modelos.validar_modelos(lixo)
         self.assertEqual([m["titulo"] for m in r], ["A", "C" * modelos.MAX_TITULO])
         self.assertEqual(len(r[1]["texto"]), modelos.MAX_TEXTO)
