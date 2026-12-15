@@ -345,10 +345,15 @@ def main() -> int:
     app.editar_contato()
     processar(app)
     dlg = [w for w in app.winfo_children() if type(w).__name__ == "DialogoContato"][-1]
-    dlg.update_idletasks()
+    for _ in range(5):
+        dlg.update_idletasks()
+        dlg.update()
+        time.sleep(0.05)
     base = dlg.btn_salvar.winfo_rooty() + dlg.btn_salvar.winfo_height()
-    assert dlg.btn_salvar.winfo_viewable() and base <= dlg.winfo_rooty() + dlg.winfo_height() + 2, \
-        "botão Salvar cortado na janela do paciente"
+    fim = dlg.winfo_rooty() + dlg.winfo_height()
+    assert dlg.btn_salvar.winfo_viewable() and base <= fim + 2, (
+        f"botão Salvar cortado: visível={dlg.btn_salvar.winfo_viewable()} base={base} fim={fim} "
+        f"geo={dlg.geometry()} tela={dlg.winfo_screenheight()}")
     assert dlg.ent_retorno.hora.get() != "", "edição sem horário do retorno"
     dlg.destroy()
     app.db.excluir_contato(pid)
