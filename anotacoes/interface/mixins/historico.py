@@ -202,6 +202,7 @@ class HistoricoMixin:
         return [
             ItemMenu("Ver detalhes", self.ver_detalhes, "eye", "Enter"),
             ItemMenu("Editar", self.editar_registro, "edit", "F2"),
+            ItemMenu("Marcar / tirar urgente", self.alternar_urgente, "warning", "Ctrl+U"),
             SEPARADOR,
             ItemMenu("Marcar como atendida",
                      lambda: self.alterar_status(STATUS_ATENDIDA), "check_circle"),
@@ -342,6 +343,41 @@ class HistoricoMixin:
     # --- Ações sobre registros ------------------------------------------
     def _ids_selecionados(self) -> list:
         return [int(i) for i in self.tabela.selecionados()]
+
+    def alternar_urgente(self) -> None:
+        """Marca como urgente (ou tira a urgência) das pendentes selecionadas, com um clique ou
+        Ctrl + U. Se todas as selecionadas já são urgentes, tira; senão, marca."""
+        ids = self._ids_selecionados()
+        if not ids:
+            self.toast.mostrar("Selecione ao menos um registro na tabela.", "aviso")
+            return
+        regs = [r for r in (self.db.obter(i) for i in ids) if r]
+        pendentes = [r for r in regs if r[5] == STATUS_PENDENTE]
+        if not pendentes:
+            self.toast.mostrar("Só solicitações pendentes podem ser marcadas como urgentes.", "aviso")
+            return
+        tirar = all(r[7] == PRIORIDADE_URGENTE for r in pendentes)
+        novo = "Normal" if tirar else PRIORIDADE_URGENTE
+        try:
+            mudou = self.db.definir_prioridade([r[0] for r in pendentes], novo)
+        except Exception:
+            log.warning("Falha ao mudar a urgência", exc_info=True)
+            self.toast.mostrar("Não foi possível mudar a urgência.", "erro")
+            return
+        self._atualizar_apos_urgencia()
+        self.toast.mostrar(
+            (f"{plural(mudou, 'solicitação deixou', 'solicitações deixaram')} de ser urgente."
+             if tirar else
+             f"{plural(mudou, 'solicitação marcada', 'solicitações marcadas')} como urgente."),
+            "sucesso")
+
+    def _atualizar_apos_urgencia(self) -> None:
+        for atualizar in ("atualizar_historico", "atualizar_resumo", "atualizar_painel_local",
+                           "atualizar_lateral"):
+            try:
+                getattr(self, atualizar)()
+            except Exception:
+                log.debug("Falha ao atualizar a tela após mudar a urgência", exc_info=True)
 
     def _definir_status(self, ids: list, novo_status: str) -> None:
         atendida = novo_status == STATUS_ATENDIDA
