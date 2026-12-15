@@ -19,6 +19,9 @@ URGENTES_NO_TOPO = "urgentes_no_topo"
 TEMPO_URGENTE = "tempo_urgente"
 ALERTAS_PAUSA = "alertas_pausa"
 ARRASTAR_SOLTAR = "arrastar_soltar"
+MODELOS_BALOES = "modelos_baloes"
+MASCARAS_AUTOMATICAS = "mascaras_automaticas"
+ATUALIZACAO_AUTOMATICA = "atualizacao_automatica"
 
 RECURSOS = (
     Recurso(ALERTA_URGENTE, "Alerta de urgente parado",
@@ -32,6 +35,13 @@ RECURSOS = (
             "Avisos de pausa NR 17 e lanche nos horários escolhidos (sino do menu).", True),
     Recurso(ARRASTAR_SOLTAR, "Arrastar e soltar imagens",
             "Aceita imagens soltas do Explorador de Arquivos nos campos de imagens.", True),
+    Recurso(MODELOS_BALOES, "Balões de modelos no formulário",
+            "Mostra, abaixo das Anotações Copiáveis, os balões de frases prontas (um clique copia).", True),
+    Recurso(MASCARAS_AUTOMATICAS, "Máscaras automáticas de CPF, telefone e hora",
+            "Formata sozinho o que for digitado: 000.000.000-00, (85) 99999-0000 e 14:30.", True),
+    Recurso(ATUALIZACAO_AUTOMATICA, "Procurar atualizações sozinho",
+            "Consulta novas versões ao abrir e de tempos em tempos. Se a TI desligou isso em "
+            "configuracao.json, a chave não tem efeito.", True),
 )
 PADROES = {r.chave: r.padrao for r in RECURSOS}
 

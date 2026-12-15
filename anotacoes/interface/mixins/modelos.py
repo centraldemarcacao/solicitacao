@@ -15,6 +15,7 @@ from anotacoes import theme as T
 from anotacoes.interface.icons import icone
 from anotacoes.interface.widgets import FluxoBotoes, alinhar_esquerda, centralizar, fonte
 from anotacoes.nucleo import modelos as regras
+from anotacoes.nucleo import recursos as rec
 
 log = logging.getLogger(__name__)
 
@@ -264,6 +265,10 @@ class ModelosMixin:
         compactos, que quebra de linha conforme a largura da janela."""
         for filho in self._frm_modelos.winfo_children():
             filho.destroy()
+        if not self.prefs.recurso(rec.MODELOS_BALOES):      # recurso desligado: sem faixa de balões
+            self._fluxo_modelos = None
+            self._linhas_de_modelos_mudaram()
+            return
         fluxo = FluxoBotoes(self._frm_modelos, espaco=6, ao_mudar_linhas=self._linhas_de_modelos_mudaram,
                             ao_reordenar=self._reordenar_modelos)
         fluxo.pack(fill="x")
