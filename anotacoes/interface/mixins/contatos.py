@@ -27,7 +27,9 @@ from anotacoes.interface.widgets import (
 )
 from anotacoes.nucleo import anexos as na
 from anotacoes.nucleo import contatos as nc
-from anotacoes.nucleo.util import formatar_cpf, mascarar_cpf, plural
+from anotacoes.nucleo.database import STATUS_PENDENTE
+from anotacoes.nucleo.util import (formatar_cpf, formatar_lembrete, mascarar_cpf, plural,
+                                   rotulo_retorno, situacao_retorno)
 
 log = logging.getLogger(__name__)
 
@@ -93,8 +95,8 @@ class ContatosMixin:
         self.lbl_contagem_contatos.pack(side="bottom", anchor="w", pady=(8, 0))
         self.tabela_contatos = TabelaRegistros(
             esquerda,
-            [("nome", "Nome", 170, True), ("convenio", "Convênio", 100, False),
-             ("tipo", "Consulta", 90, False)],
+            [("nome", "Nome", 160, True), ("convenio", "Convênio", 90, False),
+             ("tipo", "Consulta", 80, False), ("retorno", "Retorno", 80, False)],
             self._px, ao_selecionar=self._escolheu_contato, ao_duplo_clique=lambda _i: self.editar_contato())
         self.tabela_contatos.pack(fill="both", expand=True)
 
@@ -122,6 +124,7 @@ class ContatosMixin:
         self.lbl_contato_tel = self._celula_ficha(grade, "Telefone", 0, 1)[0]
         self.lbl_contato_convenio = self._celula_ficha(grade, "Convênio", 1, 0)[0]
         self.lbl_contato_tipo = self._celula_ficha(grade, "Tipo de consulta", 1, 1)[0]
+        self.lbl_contato_retorno = self._celula_ficha(grade, "Retornar em", 2, 0)[0]
         self.lbl_obs_titulo = ctk.CTkLabel(topo, text="OBSERVAÇÃO", font=fonte(11, "bold"),
                                            text_color=T.TEXTO_SUAVE, anchor="w")
         self.lbl_obs_titulo.pack(anchor="w", pady=(10, 0))
@@ -214,7 +217,9 @@ class ContatosMixin:
             return
         manter = selecionar if selecionar is not None else self._contato_atual
         self.tabela_contatos.preencher([
-            (str(c[0]), (c[1] or "Sem nome", c[7] or "—", c[8] or "—"), "neutra")
+            (str(c[0]), (c[1] or "Sem nome", c[7] or "—", c[8] or "—",
+                         rotulo_retorno(c[9], STATUS_PENDENTE, hora=c[10]) or "—"),
+             "vencida" if situacao_retorno(c[9], STATUS_PENDENTE) in ("hoje", "atrasado") else "neutra")
             for c in linhas])
         if linhas:
             self.tabela_contatos.esconder_vazio()
@@ -254,7 +259,8 @@ class ContatosMixin:
             self._contato_atual = None
             self.lbl_contato_nome.configure(text="Nenhum paciente escolhido")
             for rotulo in (self.lbl_contato_cpf, self.lbl_contato_tel,
-                           self.lbl_contato_convenio, self.lbl_contato_tipo):
+                           self.lbl_contato_convenio, self.lbl_contato_tipo,
+                           self.lbl_contato_retorno):
                 rotulo.configure(text="—", text_color=T.TEXTO_SUAVE)
             self.lbl_contato_obs.configure(text="Escolha um paciente na lista para ver o histórico.",
                                            text_color=T.TEXTO_SUAVE)
@@ -263,7 +269,18 @@ class ContatosMixin:
             self.tabela_historico.mostrar_vazio("Sem paciente escolhido", "O histórico aparece aqui.")
             self.painel_anexos_contato.carregar(None)
             return
-        _id, _criado, nome, cpf, telefone, obs, convenio, tipo = dados
+        _id, _criado, nome, cpf, telefone, obs, convenio, tipo, retorno, hora_retorno = dados
+        situacao = situacao_retorno(retorno, STATUS_PENDENTE)
+        texto_retorno = ""
+        if retorno:
+            texto_retorno = {"hoje": "Hoje", "atrasado": "Atrasado • " + formatar_lembrete(retorno)
+                             }.get(situacao, formatar_lembrete(retorno))
+            if hora_retorno:
+                texto_retorno += f" às {hora_retorno}"
+        self.lbl_contato_retorno.configure(
+            text=texto_retorno or "Sem retorno marcado",
+            text_color=(T.VERMELHO if situacao in ("hoje", "atrasado") else
+                        T.TEXTO if retorno else T.TEXTO_SUAVE))
         self.lbl_contato_nome.configure(text=nome or "Sem nome")
         cpf_texto = (formatar_cpf(cpf) if self._cpf_visivel else mascarar_cpf(cpf)) if cpf else ""
         for rotulo, valor in ((self.lbl_contato_cpf, cpf_texto), (self.lbl_contato_tel, telefone),
@@ -301,15 +318,16 @@ class ContatosMixin:
             DialogoContato(self, dados, self._salvar_contato)
 
     def _salvar_contato(self, contato_id, nome, cpf, telefone, observacao, anexos=None,
-                        convenio="", tipo_consulta=""):
+                        convenio="", tipo_consulta="", retorno=None, retorno_hora=None):
         """Grava (novo ou edição). Devolve None se deu certo, ou a mensagem de erro.
         `anexos`: painel de imagens do diálogo (gravadas junto, só se o paciente foi salvo)."""
         try:
             if contato_id is None:
-                novo = self.db.criar_contato(nome, cpf, telefone, observacao, convenio, tipo_consulta)
+                novo = self.db.criar_contato(nome, cpf, telefone, observacao, convenio,
+                                             tipo_consulta, retorno, retorno_hora)
             else:
                 self.db.atualizar_contato(contato_id, nome, cpf, telefone, observacao,
-                                          convenio, tipo_consulta)
+                                          convenio, tipo_consulta, retorno, retorno_hora)
                 novo = contato_id
         except ValueError as exc:
             return str(exc)
@@ -406,15 +424,23 @@ class _JanelaBase(ctk.CTkToplevel):
         t.pack(fill="x", pady=(4, 0))
         return t
 
-    def _rodape(self, comando_salvar, ao_excluir=None):
+    def _rodape(self, comando_salvar, ao_excluir=None, fixo=False):
+        """Aviso de erro + botões. `fixo=True` (chamar ANTES de criar o corpo) prende o rodapé
+        embaixo: o corpo encolhe/rola e Salvar/Cancelar nunca ficam cortados."""
         self.lbl_erro = ctk.CTkLabel(self, text="", font=fonte(13, "bold"), text_color=T.VERMELHO,
-                                     anchor="w", wraplength=420)
-        self.lbl_erro.pack(fill="x", padx=30)
+                                     anchor="w", wraplength=480)
         botoes = ctk.CTkFrame(self, fg_color="transparent")
-        botoes.pack(fill="x", padx=30, pady=(4, 20))
-        ctk.CTkButton(botoes, text="Salvar", width=110, height=42, font=fonte(14, "bold"),
-                      fg_color=T.TEAL, hover_color=T.TEAL_ESCURO, text_color=T.SOBRE_COR,
-                      command=comando_salvar).pack(side="right")
+        if fixo:
+            botoes.pack(fill="x", padx=30, pady=(4, 20), side="bottom")
+            self.lbl_erro.pack(fill="x", padx=30, side="bottom")
+        else:
+            self.lbl_erro.pack(fill="x", padx=30)
+            botoes.pack(fill="x", padx=30, pady=(4, 20))
+        self.btn_salvar = ctk.CTkButton(
+            botoes, text="Salvar", width=110, height=42, font=fonte(14, "bold"),
+            fg_color=T.TEAL, hover_color=T.TEAL_ESCURO, text_color=T.SOBRE_COR,
+            command=comando_salvar)
+        self.btn_salvar.pack(side="right")
         ctk.CTkButton(botoes, text="Cancelar", width=110, height=42, font=fonte(14, "bold"),
                       fg_color="transparent", text_color=T.TEXTO, border_width=2,
                       border_color=T.BORDA_FORTE, hover_color=T.FUNDO,
@@ -434,11 +460,21 @@ class DialogoContato(_JanelaBase):
         self._app, self._dados, self._ao_salvar = app, dados, ao_salvar
         self.title("Editar paciente" if dados else "Novo paciente")
         self.resizable(False, False)
-        centralizar(self, app, 500, 790)
+        try:
+            altura = max(520, min(860, app.winfo_screenheight() - 110))
+        except Exception:
+            altura = 760
+        centralizar(self, app, 560, altura)
         tornar_modal(self, app)
         ctk.CTkFrame(self, fg_color=T.TEAL, height=6, corner_radius=0).pack(fill="x")
-        corpo = ctk.CTkFrame(self, fg_color="transparent")
-        corpo.pack(fill="both", expand=True, padx=30, pady=(18, 4))
+        self._rodape(self._salvar, fixo=True)       # primeiro: o corpo rola, o rodapé fica à vista
+        rolavel = getattr(ctk, "CTkScrollableFrame", None)
+        if rolavel is not None:
+            corpo = rolavel(self, fg_color="transparent")
+            corpo.pack(fill="both", expand=True, padx=(18, 12), pady=(10, 0))
+        else:
+            corpo = ctk.CTkFrame(self, fg_color="transparent")
+            corpo.pack(fill="both", expand=True, padx=30, pady=(18, 4))
         ctk.CTkLabel(corpo, text="Editar paciente" if dados else "Novo paciente",
                      font=fonte(19, "bold"), text_color=T.TEXTO, anchor="w").pack(anchor="w")
         self._rotulo(corpo, "Nome")
@@ -454,9 +490,11 @@ class DialogoContato(_JanelaBase):
             corpo, values=[SEM_TIPO, *nc.TIPOS_CONSULTA], height=38, font=fonte(13, "bold"))
         self.seg_consulta.pack(fill="x", pady=(4, 0))
         self.seg_consulta.set(SEM_TIPO)
+        linha_retorno, self.ent_retorno = app._campo_retorno(corpo)     # data, hora e atalhos
+        linha_retorno.pack(fill="x", pady=(12, 0))
+        app._ligar_mascara_data(self.ent_retorno)
         self._rotulo(corpo, "Observação")
         self.txt_obs = self._caixa(corpo, 90)
-        self._rotulo(corpo, "Imagens")
         # em espera: só são gravadas ao clicar em Salvar (Cancelar descarta)
         self.painel_anexos = PainelAnexos(corpo, app, na.ORIGEM_CONTATO, colunas=7)
         self.painel_anexos.pack(fill="x", pady=(4, 0))
@@ -469,9 +507,12 @@ class DialogoContato(_JanelaBase):
             self.txt_obs.insert("1.0", dados[5])
             self.ent_convenio.insert(0, dados[6])
             self.seg_consulta.set(dados[7] or SEM_TIPO)
+            if dados[8]:
+                self.ent_retorno.insert(0, formatar_lembrete(dados[8]))
+                self.ent_retorno.hora.insert(0, dados[9] or "")
+        self._retorno_original = self.ent_retorno.get().strip()
         self.ent_cpf.bind("<FocusOut>", lambda _e: self._formatar_cpf(), add="+")
         app._ligar_contato(self.ent_tel)        # máscara de telefone ao sair do campo
-        self._rodape(self._salvar)
         self.after(150, lambda: self.ent_nome.focus_set())
 
     def _formatar_cpf(self) -> None:
@@ -482,11 +523,20 @@ class DialogoContato(_JanelaBase):
             self.ent_cpf.insert(0, novo)
 
     def _salvar(self) -> None:
+        try:
+            # um retorno que já estava atrasado pode continuar assim; data nova não pode ser passada
+            retorno, hora = self._app._ler_retorno(
+                self.ent_retorno,
+                permitir_passado=self.ent_retorno.get().strip() == self._retorno_original)
+        except ValueError as exc:
+            self.lbl_erro.configure(text=str(exc))
+            return
         erro = self._ao_salvar(
             self._dados[0] if self._dados else None, self.ent_nome.get(), self.ent_cpf.get(),
             self.ent_tel.get(), self.txt_obs.get("1.0", "end"), self.painel_anexos,
             convenio=self.ent_convenio.get(),
-            tipo_consulta="" if self.seg_consulta.get() in (SEM_TIPO, "") else self.seg_consulta.get())
+            tipo_consulta="" if self.seg_consulta.get() in (SEM_TIPO, "") else self.seg_consulta.get(),
+            retorno=retorno, retorno_hora=hora)
         if erro:
             self.lbl_erro.configure(text=erro)
         else:

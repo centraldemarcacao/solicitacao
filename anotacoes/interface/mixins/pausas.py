@@ -113,10 +113,11 @@ class DialogoRetorno(ctk.CTkToplevel):
     """Aviso de retorno agendado (data + horário). Igual ao de pausa: não é modal, fica à frente
     das outras janelas e toca o sinal; oferece abrir a solicitação."""
 
-    def __init__(self, pai, item, ao_abrir) -> None:
+    def __init__(self, pai, item, ao_abrir, contato: bool = False) -> None:
         super().__init__(pai, fg_color=T.CARD)
-        rid, hora, nome, contato, descricao = item[:5]
-        self.title("Retorno agendado")
+        rid, hora, nome, contato_info, descricao = item[:5]
+        titulo = "Retornar contato" if contato else "Retorno agendado"
+        self.title(titulo)
         self.resizable(False, False)
         centralizar(self, pai, 460, 320)
         self.attributes("-topmost", True)
@@ -133,15 +134,17 @@ class DialogoRetorno(ctk.CTkToplevel):
             relx=0.5, rely=0.5, anchor="center")
         textos = ctk.CTkFrame(topo, fg_color="transparent")
         textos.pack(side="left", padx=(16, 0), fill="x", expand=True)
-        ctk.CTkLabel(textos, text="Retorno agendado", font=fonte(19, "bold"),
+        ctk.CTkLabel(textos, text=titulo, font=fonte(19, "bold"),
                      text_color=T.TEXTO, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(textos, text=f"{hora}  •  Solicitação nº {rid}", font=fonte(14, "bold"),
+        ctk.CTkLabel(textos, text=f"{hora}  •  " + (f"Paciente nº {rid}" if contato
+                                                    else f"Solicitação nº {rid}"),
+                     font=fonte(14, "bold"),
                      text_color=T.AMBAR, anchor="w").pack(anchor="w")
 
         resumo = " ".join((descricao or "").split())
         if len(resumo) > 140:
             resumo = resumo[:137] + "..."
-        linhas = [t for t in ((nome or "").strip(), (contato or "").strip(), resumo) if t]
+        linhas = [t for t in ((nome or "").strip(), (contato_info or "").strip(), resumo) if t]
         alinhar_esquerda(ctk.CTkLabel(
             corpo, text="\n".join(linhas) or "Sem detalhes.", font=fonte(14),
             text_color=T.TEXTO_SUAVE, anchor="w", wraplength=390,
@@ -154,7 +157,7 @@ class DialogoRetorno(ctk.CTkToplevel):
             fg_color=T.AMBAR, hover_color=T.AMBAR_HOVER, text_color=T.SOBRE_COR,
             command=self.destroy).pack(side="right")
         ctk.CTkButton(
-            botoes, text="Abrir solicitação", width=150, height=42, font=fonte(14, "bold"),
+            botoes, text="Abrir paciente" if contato else "Abrir solicitação", width=150, height=42, font=fonte(14, "bold"),
             fg_color="transparent", text_color=T.TEXTO, border_width=2,
             border_color=T.BORDA_FORTE, hover_color=T.FUNDO,
             command=lambda: (self.destroy(), ao_abrir(rid))).pack(side="right", padx=(0, 10))
@@ -386,6 +389,9 @@ class PausasMixin:
         self._retornos_avisados = set()  # (data, id, "HH:MM") já avisados
         self._retornos_cache = (None, [])  # (minuto da consulta, itens de hoje com horário)
         self._dialogo_urgente = None
+        self._dialogo_retorno_contato = None
+        self._retornos_contatos_avisados = set()   # (data, id, "HH:MM") de Contatos ativos
+        self._retornos_contatos_cache = (None, [])
         self._urgentes_avisados = {}       # id -> quando foi o último aviso de urgente parado
         self._urgentes_cache = (None, [])  # (minuto da consulta, urgentes pendentes)
         self._dialogo_horarios = None
@@ -402,6 +408,7 @@ class PausasMixin:
                     marcar_avisada(self._pausas_avisadas, pausa, agora.date())
                     self._avisar_pausa(pausa)
             self._checar_retornos(agora)       # retorno agendado avisa SEMPRE (sino só vale p/ pausas)
+            self._checar_retornos_contatos(agora)   # retorno de Contatos ativos (data + horário)
             self._checar_urgentes(agora)       # urgente parado: chave própria em Configurações > Recursos
         except Exception:
             log.debug("Falha no ciclo de alertas", exc_info=True)   # nunca para o laço
@@ -423,6 +430,43 @@ class PausasMixin:
             return
         marcar_retorno_avisado(self._retornos_avisados, item, agora.date())
         self._avisar_retorno(item)
+
+    def _checar_retornos_contatos(self, agora) -> None:
+        """Igual a _checar_retornos, para pacientes de Contatos ativos com retorno marcado."""
+        minuto = agora.strftime("%Y-%m-%d %H:%M")
+        if self._retornos_contatos_cache[0] != minuto:
+            try:
+                itens = self.db.retornos_contatos_com_horario(agora.date().isoformat())
+            except Exception:
+                log.debug("Falha ao consultar retornos de contatos", exc_info=True)
+                itens = []
+            self._retornos_contatos_cache = (minuto, itens)
+        item = retorno_devido(agora, self._retornos_contatos_cache[1], self._retornos_contatos_avisados)
+        if item is None:
+            return
+        marcar_retorno_avisado(self._retornos_contatos_avisados, item, agora.date())
+        anterior = self._dialogo_retorno_contato
+        if anterior is not None:
+            try:
+                anterior.destroy()
+            except Exception:
+                log.debug("Falha ao fechar o aviso de retorno de contato anterior", exc_info=True)
+        try:
+            self._dialogo_retorno_contato = DialogoRetorno(self, item, self._abrir_contato_do_alerta,
+                                                           contato=True)
+        except Exception:
+            self._dialogo_retorno_contato = None
+            self.toast.mostrar(f"{item[1]} — retornar contato: {item[2] or 'paciente'}", "aviso", 15000)
+        self._bipar(BIPES)
+
+    def _abrir_contato_do_alerta(self, contato_id) -> None:
+        try:
+            self.deiconify()
+            self.lift()
+            self.mostrar_pagina("contatos")
+            self.atualizar_contatos(selecionar=contato_id)
+        except Exception:
+            log.debug("Falha ao abrir o paciente do alerta", exc_info=True)
 
     def _checar_urgentes(self, agora) -> None:
         """Urgente pendente além do tempo-limite: avisa (e lembra de novo a cada intervalo igual ao

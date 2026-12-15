@@ -327,6 +327,33 @@ def main() -> int:
     c2 = app.db._conectar(); c2.execute("DELETE FROM solicitacoes WHERE id = ?", (uid,)); c2.commit(); c2.close()
     passo("urgentes: topo, alerta e aba Recursos")
 
+    # Contatos ativos: retorno do paciente e janela de edição com rodapé sempre à vista
+    from datetime import date as _d
+    pid = app.db.criar_contato("Retorno Real", "", "85999990000", "obs", "SUS", "1ª vez",
+                               _d.today().isoformat(), (_dt.now() - _td(minutes=1)).strftime("%H:%M"))
+    app.mostrar_pagina("contatos")
+    app.atualizar_contatos(selecionar=pid)
+    processar(app)
+    assert app.lbl_contato_retorno.cget("text").startswith("Hoje às "), "ficha sem retorno"
+    app._retornos_contatos_avisados.clear()
+    app._retornos_contatos_cache = (None, [])
+    app._checar_retornos_contatos(_dt.now())
+    processar(app)
+    av = [w for w in app.winfo_children() if type(w).__name__ == "DialogoRetorno"]
+    assert av and av[0].winfo_exists(), "alerta de retorno do contato não abriu"
+    av[0].destroy()
+    app.editar_contato()
+    processar(app)
+    dlg = [w for w in app.winfo_children() if type(w).__name__ == "DialogoContato"][-1]
+    dlg.update_idletasks()
+    base = dlg.btn_salvar.winfo_rooty() + dlg.btn_salvar.winfo_height()
+    assert dlg.btn_salvar.winfo_viewable() and base <= dlg.winfo_rooty() + dlg.winfo_height() + 2, \
+        "botão Salvar cortado na janela do paciente"
+    assert dlg.ent_retorno.hora.get() != "", "edição sem horário do retorno"
+    dlg.destroy()
+    app.db.excluir_contato(pid)
+    passo("contatos: retorno e rodapé da janela")
+
     # --- imagens anexadas: painel, miniaturas, visualizador e seletor de área (Tk real) ---
     from PIL import Image
     from anotacoes.interface import anexos as anexos_gui

@@ -36,7 +36,10 @@ TIPO_TRATAMENTO = "Tratamento"
 TIPO_CONSULTA = "Consulta"
 TIPOS_CONSULTA = (TIPO_PRIMEIRA_VEZ, TIPO_TRATAMENTO, TIPO_CONSULTA)
 # colunas acrescentadas depois da primeira versão (bancos antigos recebem por ALTER TABLE)
+_MANTER = object()                      # "não mexa neste campo" em atualizar_contato
 COLUNAS_NOVAS_PACIENTES = {
+    "retorno": "TEXT",                  # data (AAAA-MM-DD) para ligar de volta; vazio = sem retorno
+    "retorno_hora": "TEXT",             # HH:MM (opcional; com ele o programa avisa no horário)
     "convenio": "TEXT NOT NULL DEFAULT ''",
     "tipo_consulta": "TEXT NOT NULL DEFAULT ''",
 }
@@ -93,6 +96,17 @@ def validar_contato(nome: str, cpf: str, telefone: str, observacao: str,
     return nome, cpf, telefone, observacao, convenio, tipo_consulta
 
 
+def validar_retorno_contato(data, hora) -> tuple:
+    """(data ISO ou None, 'HH:MM' ou None). Horário sem data é erro (não há dia para avisar).
+    Datas passadas são aceitas aqui (o retorno pode estar atrasado); a tela decide o que permitir."""
+    from anotacoes.nucleo.database import validar_hora_lembrete, validar_lembrete
+    data = validar_lembrete(data)
+    hora = validar_hora_lembrete(hora)
+    if hora and not data:
+        raise ValueError("Informe a data do retorno para usar o horário.")
+    return data, (hora if data else None)
+
+
 def validar_interacao(tipo: str, observacao: str, quando: Optional[str]) -> tuple:
     if tipo not in TIPOS_CONTATO:
         raise ValueError("O tipo do contato deve ser Ligação ou WhatsApp.")
@@ -113,25 +127,53 @@ class ContatosMixin:
 
     # --- Pacientes ----------------------------------------------------
     def criar_contato(self, nome: str, cpf: str, telefone: str, observacao: str = "",
-                      convenio: str = "", tipo_consulta: str = "") -> int:
+                      convenio: str = "", tipo_consulta: str = "", retorno=None,
+                      retorno_hora=None) -> int:
         nome, cpf, telefone, observacao, convenio, tipo_consulta = validar_contato(
             nome, cpf, telefone, observacao, convenio, tipo_consulta)
+        retorno, retorno_hora = validar_retorno_contato(retorno, retorno_hora)
         cur = self._executar(
             "INSERT INTO contatos_pacientes (criado_em, nome, cpf, telefone, observacao, "
-            "convenio, tipo_consulta) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "convenio, tipo_consulta, retorno, retorno_hora) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (datetime.now().strftime(FORMATO_QUANDO), nome, cpf, telefone, observacao,
-             convenio, tipo_consulta))
+             convenio, tipo_consulta, retorno, retorno_hora))
         return cur.lastrowid
 
     def atualizar_contato(self, contato_id: int, nome: str, cpf: str, telefone: str,
-                          observacao: str = "", convenio: str = "", tipo_consulta: str = "") -> bool:
+                          observacao: str = "", convenio: str = "", tipo_consulta: str = "",
+                          retorno=_MANTER, retorno_hora=_MANTER) -> bool:
+        """`retorno`/`retorno_hora` omitidos = mantém; None = remove; data ISO / 'HH:MM' = define."""
         nome, cpf, telefone, observacao, convenio, tipo_consulta = validar_contato(
             nome, cpf, telefone, observacao, convenio, tipo_consulta)
-        cur = self._executar(
-            "UPDATE contatos_pacientes SET nome = ?, cpf = ?, telefone = ?, observacao = ?, "
-            "convenio = ?, tipo_consulta = ? WHERE id = ?",
-            (nome, cpf, telefone, observacao, convenio, tipo_consulta, int(contato_id)))
+        sql = ("UPDATE contatos_pacientes SET nome = ?, cpf = ?, telefone = ?, observacao = ?, "
+               "convenio = ?, tipo_consulta = ?")
+        params: list = [nome, cpf, telefone, observacao, convenio, tipo_consulta]
+        if retorno is not _MANTER or retorno_hora is not _MANTER:
+            atual = self.obter_contato(contato_id)
+            if atual is None:
+                return False
+            nova_data = atual[8] if retorno is _MANTER else retorno
+            nova_hora = atual[9] if retorno_hora is _MANTER else retorno_hora
+            nova_data, nova_hora = validar_retorno_contato(nova_data, nova_hora)
+            sql += ", retorno = ?, retorno_hora = ?"
+            params.extend([nova_data, nova_hora])
+        cur = self._executar(sql + " WHERE id = ?", (*params, int(contato_id)))
         return cur.rowcount > 0
+
+    def retornos_contatos_com_horario(self, dia: Optional[str] = None) -> list:
+        """Contatos com retorno marcado para `dia` (padrão: hoje) COM horário:
+        [(id, 'HH:MM', nome, telefone, observacao)], em ordem de horário. Alimenta o alerta."""
+        dia = dia or datetime.now().strftime("%Y-%m-%d")
+        return self._consultar(
+            "SELECT id, retorno_hora, nome, telefone, observacao FROM contatos_pacientes "
+            "WHERE retorno = ? AND retorno_hora IS NOT NULL ORDER BY retorno_hora, id", (dia,))
+
+    def contar_retornos_contatos(self) -> int:
+        """Contatos com retorno para hoje ou atrasado (a fazer)."""
+        hoje = datetime.now().strftime("%Y-%m-%d")
+        return int(self._consultar(
+            "SELECT COUNT(*) FROM contatos_pacientes WHERE retorno IS NOT NULL AND retorno <= ?",
+            (hoje,))[0][0])
 
     def excluir_contato(self, contato_id: int) -> bool:
         """Apaga o paciente e todo o histórico dele (definitivo; o arquivo é sobrescrito)."""
@@ -145,19 +187,21 @@ class ContatosMixin:
             conn.close()
 
     def obter_contato(self, contato_id: int):
-        """(id, criado_em, nome, cpf, telefone, observacao, convenio, tipo_consulta) ou None."""
+        """(id, criado_em, nome, cpf, telefone, observacao, convenio, tipo_consulta, retorno,
+        retorno_hora) ou None."""
         linhas = self._consultar(
-            "SELECT id, criado_em, nome, cpf, telefone, observacao, convenio, tipo_consulta "
-            "FROM contatos_pacientes WHERE id = ?", (int(contato_id),))
+            "SELECT id, criado_em, nome, cpf, telefone, observacao, convenio, tipo_consulta, "
+            "retorno, retorno_hora FROM contatos_pacientes WHERE id = ?", (int(contato_id),))
         return linhas[0] if linhas else None
 
     def listar_contatos(self, busca: str = "") -> list:
         """(id, nome, cpf, telefone, observacao, ultimo_contato, total_contatos, convenio,
-        tipo_consulta). Mais recentes primeiro (último contato, senão a criação). A busca ignora
-        acentos e procura no nome, no convênio, no CPF e no telefone (também só pelos dígitos)."""
+        tipo_consulta, retorno, retorno_hora). Mais recentes primeiro (último contato, senão a
+        criação). A busca ignora acentos e procura no nome, no convênio, no CPF e no telefone (também só pelos dígitos)."""
         sql = (
             "SELECT p.id, p.nome, p.cpf, p.telefone, p.observacao, "
-            "       MAX(h.quando) AS ultimo, COUNT(h.id) AS total, p.convenio, p.tipo_consulta "
+            "       MAX(h.quando) AS ultimo, COUNT(h.id) AS total, p.convenio, p.tipo_consulta, "
+            "       p.retorno, p.retorno_hora "
             "FROM contatos_pacientes p LEFT JOIN contatos_historico h ON h.paciente_id = p.id ")
         params: list = []
         busca = (busca or "").strip()
@@ -182,6 +226,11 @@ class ContatosMixin:
         cur = self._executar(
             "INSERT INTO contatos_historico (paciente_id, quando, tipo, observacao) "
             "VALUES (?, ?, ?, ?)", (int(contato_id), quando, tipo, observacao))
+        # ligou/mandou mensagem: o retorno de hoje (ou atrasado) foi cumprido; some da lista
+        self._executar(
+            "UPDATE contatos_pacientes SET retorno = NULL, retorno_hora = NULL "
+            "WHERE id = ? AND retorno IS NOT NULL AND retorno <= ?",
+            (int(contato_id), datetime.now().strftime("%Y-%m-%d")))
         return cur.lastrowid
 
     def atualizar_interacao(self, interacao_id: int, tipo: str, observacao: str,
