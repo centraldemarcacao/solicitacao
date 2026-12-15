@@ -12,6 +12,7 @@ Usa um banco temporário: nunca toca nos dados reais.
 import os
 import sys
 import tempfile
+import time
 import traceback
 
 # No Windows o console usa cp1252 e não imprime caracteres como "▲": força UTF-8 na saída.
