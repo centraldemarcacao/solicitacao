@@ -497,7 +497,7 @@ class TabelaRegistros(ctk.CTkFrame):
                 self.tree.heading(chave, text=titulo, anchor="w")
             self.tree.column(chave, width=largura, minwidth=90, anchor="w", stretch=estica)
         for tag, fundo in (("pendente", T.AMBAR_CLARO), ("atendida", T.VERDE_CLARO),
-                           ("neutra", T.SUPERFICIE), ("vencida", T.VERMELHO_CLARO),
+                           ("neutra", T.SUPERFICIE), ("vencida", T.VERMELHO_CLARO), ("urgente", T.URGENTE_LINHA),
                            ("selecionada", T.SELECAO)):
             self.tree.tag_configure(tag, background=fundo, foreground=T.TEXTO)
 

@@ -26,6 +26,7 @@ from anotacoes import theme as T
 from anotacoes.interface.icons import icone
 from anotacoes.interface.widgets import centralizar, fonte, tornar_modal
 from anotacoes.nucleo import anexos as na
+from anotacoes.nucleo import recursos as rec
 from anotacoes.nucleo import arrastar_soltar as ad
 from anotacoes.nucleo import area_transferencia as at
 
@@ -214,6 +215,8 @@ class PainelAnexos(ctk.CTkFrame):
         try:
             if not ad.disponivel() or not self.winfo_exists():
                 return
+            if not self.app.prefs.recurso(rec.ARRASTAR_SOLTAR):
+                return
             topo = self.winfo_toplevel()
             lista = getattr(topo, "_paineis_arrastar", None)
             if lista is None:
@@ -230,6 +233,8 @@ class PainelAnexos(ctk.CTkFrame):
 
     def receber_arquivos(self, caminhos: list) -> int:
         """Arquivos soltos na janela: só imagens entram; pastas e outros tipos geram aviso."""
+        if not self.app.prefs.recurso(rec.ARRASTAR_SOLTAR):
+            return 0            # recurso desligado em Configurações > Recursos
         if self.app.esta_bloqueado() or not self._pode_anexar():
             return 0
         arquivos = [c for c in caminhos if os.path.isfile(c)]

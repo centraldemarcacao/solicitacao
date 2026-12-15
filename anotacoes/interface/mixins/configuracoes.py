@@ -5,10 +5,13 @@ Página "Configurações" (engrenagem no rodapé do menu ou Ctrl + ,):
 
   - Segurança: PIN, bloqueio por inatividade e criptografia dos backups
     (veja mixins/bloqueio.py e nucleo/seguranca.py).
+  - Recursos: chaves liga/desliga das funcionalidades opcionais (nucleo/recursos.py) e o
+    tempo-limite do alerta de urgente parado.
   - Diagnóstico: versão, pastas, estado dos recursos e teste da conexão de atualização.
     Os testes rodam em segundo plano.
 """
 
+import logging
 import os
 import queue
 import threading
@@ -20,10 +23,14 @@ from anotacoes import theme as T
 from anotacoes.interface.icons import icone
 from anotacoes.interface.widgets import DialogoConfirmacao, alinhar_esquerda, fonte
 from anotacoes.nucleo import certificados, diagnostico, inicializacao, lgpd, seguranca
+from anotacoes.nucleo import recursos as rec
 from anotacoes.nucleo.configuracao import anonimizacao_travada, origens_de_atualizacao
 from anotacoes.nucleo.util import plural
 
-ABAS = ("Segurança", "Backup", "Diagnóstico")
+log = logging.getLogger(__name__)
+
+ABAS = ("Segurança", "Recursos", "Backup", "Diagnóstico")
+ROTULOS_LIMITE = {h: (f"{h} hora" if h == 1 else f"{h} horas") for h in rec.LIMITES_URGENTE}
 ROTULOS_BLOQUEIO = {m: (f"{m} minuto" if m == 1 else f"{m} minutos")
                     for m in seguranca.OPCOES_BLOQUEIO}
 _ICONE_ESTADO = {diagnostico.OK: ("check_circle", "VERDE"), diagnostico.AVISO: ("warning", "AMBAR"),
@@ -41,7 +48,7 @@ class ConfiguracoesMixin:
     def _criar_pagina_config(self, pai) -> ctk.CTkFrame:
         pagina = ctk.CTkFrame(pai, fg_color="transparent")
         self._cabecalho(pagina, "Configurações",
-                        "Segurança e privacidade, backup e diagnóstico do programa.")
+                        "Segurança e privacidade, recursos, backup e diagnóstico do programa.")
         card = self._card(pagina)
         card.pack(fill="both", expand=True, padx=34, pady=(0, 30))
         self._fila_diag = queue.Queue()
@@ -59,8 +66,11 @@ class ConfiguracoesMixin:
         self._aba_diagnostico = ctk.CTkFrame(card, fg_color="transparent")
         self._montar_aba_seguranca(self._aba_seguranca)
         self._montar_aba_diagnostico(self._aba_diagnostico)
+        self._aba_recursos = ctk.CTkFrame(card, fg_color="transparent")
+        self._montar_aba_recursos(self._aba_recursos)
         self._aba_backup = self._criar_pagina_backup(card, incorporada=True)
-        self._abas_config = {"Segurança": self._aba_seguranca, "Backup": self._aba_backup,
+        self._abas_config = {"Segurança": self._aba_seguranca, "Recursos": self._aba_recursos,
+                             "Backup": self._aba_backup,
                              "Diagnóstico": self._aba_diagnostico}
         self._aba_seguranca.pack(fill="both", expand=True, padx=24, pady=(0, 18))
         return pagina
@@ -83,12 +93,93 @@ class ConfiguracoesMixin:
             return
         try:
             self._atualizar_aba_seguranca()
+            self._atualizar_aba_recursos()
             self._atualizar_aba_diagnostico()
             aba = self.abas_config.get()
             if aba == "Backup":
                 self.atualizar_backups()
         except Exception:
             pass   # a página pode estar sendo recriada (troca de tema)
+
+    # ==================================================================
+    # Aba Recursos (chaves liga/desliga)
+    # ==================================================================
+    def _montar_aba_recursos(self, aba) -> None:
+        ctk.CTkLabel(aba, text="Recursos do programa", font=fonte(16, "bold"), text_color=T.TEXTO,
+                     anchor="w").pack(anchor="w")
+        alinhar_esquerda(ctk.CTkLabel(
+            aba, text="Ligue ou desligue funcionalidades opcionais. A escolha vale para este "
+                      "computador e fica guardada nas preferências.",
+            font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w", wraplength=780,
+        )).pack(anchor="w", pady=(4, 10))
+        self._sw_recursos = {}
+        for r in rec.RECURSOS:
+            sw = ctk.CTkSwitch(
+                aba, text=r.titulo, font=fonte(14, "bold"), text_color=T.TEXTO,
+                progress_color=T.TEAL,
+                command=lambda c=r.chave: self.definir_recurso(c, bool(self._sw_recursos[c].get())))
+            sw.pack(anchor="w", pady=(10, 0))
+            alinhar_esquerda(ctk.CTkLabel(
+                aba, text=r.descricao, font=fonte(12), text_color=T.TEXTO_SUAVE, anchor="w",
+                wraplength=760)).pack(anchor="w", padx=(46, 0))
+            self._sw_recursos[r.chave] = sw
+        linha = ctk.CTkFrame(aba, fg_color="transparent")
+        linha.pack(anchor="w", pady=(20, 0))
+        ctk.CTkLabel(linha, text="Alertar urgente pendente depois de", font=fonte(14),
+                     text_color=T.TEXTO).pack(side="left")
+        self.menu_limite_urgente = ctk.CTkOptionMenu(
+            linha, values=list(ROTULOS_LIMITE.values()), width=130, height=38, font=fonte(13),
+            dropdown_font=fonte(13), fg_color=T.TEAL_CLARO, text_color=T.TEXTO,
+            button_color=T.TEAL, button_hover_color=T.TEAL_ESCURO,
+            dropdown_fg_color=T.SUPERFICIE, dropdown_text_color=T.TEXTO,
+            dropdown_hover_color=T.TEAL_CLARO, command=self._ao_escolher_limite_urgente)
+        self.menu_limite_urgente.pack(side="left", padx=10)
+        ctk.CTkLabel(linha, text="sem atendimento", font=fonte(14), text_color=T.TEXTO).pack(side="left")
+        self.lbl_limite_info = ctk.CTkLabel(aba, text="", font=fonte(12), text_color=T.TEXTO_SUAVE,
+                                            anchor="w", wraplength=780)
+        self.lbl_limite_info.pack(anchor="w", pady=(4, 0))
+
+    def _atualizar_aba_recursos(self) -> None:
+        for chave, sw in self._sw_recursos.items():
+            (sw.select if self.prefs.recurso(chave) else sw.deselect)()
+        self.menu_limite_urgente.set(ROTULOS_LIMITE[self.prefs.urgente_limite_horas])
+        alerta = self.prefs.recurso(rec.ALERTA_URGENTE)
+        self.menu_limite_urgente.configure(state="normal" if alerta else "disabled")
+        self.lbl_limite_info.configure(
+            text="O programa lembra de novo a cada intervalo igual a esse tempo, enquanto a "
+                 "solicitação seguir pendente." if alerta else
+                 "Ligue o \"Alerta de urgente parado\" para usar o tempo-limite.")
+
+    def definir_recurso(self, chave: str, ativo: bool) -> None:
+        """Liga/desliga uma funcionalidade, grava e atualiza as telas que dependem dela."""
+        try:
+            self.prefs.definir_recurso(chave, ativo)
+        except KeyError:
+            return
+        if not self.prefs.salvar():
+            self.toast.mostrar("Não foi possível gravar a preferência.", "erro")
+        if chave == rec.ALERTAS_PAUSA:
+            self._atualizar_botao_pausas()
+        if chave == rec.ALERTA_URGENTE:
+            self._urgentes_cache = (None, [])
+            self._urgentes_avisados.clear()
+        self._atualizar_aba_recursos()
+        for atualizar in ("atualizar_historico", "atualizar_resumo"):
+            try:
+                getattr(self, atualizar)()
+            except Exception:
+                log.debug("Falha ao atualizar a tela após mudar um recurso", exc_info=True)
+
+    def _ao_escolher_limite_urgente(self, rotulo: str) -> None:
+        horas = next((h for h, r in ROTULOS_LIMITE.items() if r == rotulo), None)
+        if horas is None:
+            return
+        self.prefs.urgente_limite_horas = horas
+        if not self.prefs.salvar():
+            self.toast.mostrar("Não foi possível gravar a preferência.", "erro")
+        self._urgentes_avisados.clear()      # o novo limite vale já para os próximos avisos
+        self._urgentes_cache = (None, [])
+        self.atualizar_resumo()
 
     # ==================================================================
     # Aba Segurança

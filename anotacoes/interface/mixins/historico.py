@@ -5,6 +5,7 @@ Página "Histórico": tabela, filtros, ordenação, mudança de status, exclusã
 """
 
 import logging
+from datetime import datetime
 
 import customtkinter as ctk
 
@@ -51,6 +52,7 @@ from anotacoes.interface.constantes import (
 )
 
 
+from anotacoes.nucleo import recursos as rec
 from anotacoes.nucleo.cpf import formatar_cpf
 
 log = logging.getLogger(__name__)
@@ -211,10 +213,13 @@ class HistoricoMixin:
 
     # --- Atualização da tabela e indicadores ---------------------------
     @staticmethod
-    def _tag_registro(status: str, lembrete) -> str:
-        """Cor da linha: vermelha clara = retorno hoje/atrasado; senão, pelo status."""
+    def _tag_registro(status: str, lembrete, urgente: bool = False) -> str:
+        """Cor da linha: vermelha clara = retorno hoje/atrasado; laranja = urgente pendente
+        (com o recurso ligado); senão, pelo status."""
         if situacao_retorno(lembrete, status) in ("hoje", "atrasado"):
             return "vencida"
+        if urgente and status == STATUS_PENDENTE:
+            return "urgente"
         return "atendida" if status == STATUS_ATENDIDA else "pendente"
 
     def _ordenar_por(self, coluna: str) -> None:
@@ -240,7 +245,14 @@ class HistoricoMixin:
             "contato": lambda r: normalizar(r[3]),
             "descricao": lambda r: normalizar(r[4]), "status": lambda r: r[5],
         }
-        return sorted(registros, key=chaves[coluna], reverse=decrescente)
+        ordenados = sorted(registros, key=chaves[coluna], reverse=decrescente)
+        if coluna != "urgente" and self.prefs.recurso(rec.URGENTES_NO_TOPO):
+            # recurso "Urgentes no topo": pendentes urgentes primeiro (ordem anterior mantida)
+            def urgente_pendente(r):
+                return r[7] == PRIORIDADE_URGENTE and r[5] == STATUS_PENDENTE
+            ordenados = ([r for r in ordenados if urgente_pendente(r)]
+                         + [r for r in ordenados if not urgente_pendente(r)])
+        return ordenados
 
     def _filtros_atuais(self):
         """(texto, status, só retornos, data inicial, só urgentes) escolhidos na tela."""
@@ -271,13 +283,14 @@ class HistoricoMixin:
             self.db.listar(texto, status, desde=desde, so_retornos=so_retornos,
                            so_urgentes=so_urgentes))
         self._registros_exibidos = registros
+        destacar_urgentes = self.prefs.recurso(rec.URGENTES_NO_TOPO)
 
         self.tabela.preencher([
             (str(rid), ("URG" if prio == PRIORIDADE_URGENTE else "",
                         formatar_data(data_hora), exibir_nome(nome), contato,
                         " ".join(descricao.split()), rotulo_retorno(lemb, st, hora=self._horas_retorno.get(rid)),
                         st),
-             self._tag_registro(st, lemb))
+             self._tag_registro(st, lemb, destacar_urgentes and prio == PRIORIDADE_URGENTE))
             for rid, data_hora, nome, contato, descricao, st, lemb, prio in registros
         ])
         self.tabela.definir_ordenacao(*self._ordem)
@@ -505,7 +518,12 @@ class HistoricoMixin:
         fundo, cor_texto = cores_status(status)
         Pilula(interno, status, fundo, cor_texto).pack(side="right", anchor="n")
         if reg["prioridade"] == PRIORIDADE_URGENTE:
-            Pilula(interno, "Urgente", T.VERMELHO_CLARO, T.VERMELHO).pack(
+            texto_urgente = "Urgente"
+            if reg["status"] == STATUS_PENDENTE and self.prefs.recurso(rec.TEMPO_URGENTE):
+                tempo = rec.tempo_decorrido(reg["data_hora"], datetime.now())
+                if tempo is not None:
+                    texto_urgente = f"Urgente há {rec.rotulo_tempo(tempo)}"
+            Pilula(interno, texto_urgente, T.VERMELHO_CLARO, T.VERMELHO).pack(
                 side="right", anchor="n", padx=(0, 8))
         alinhar_esquerda(ctk.CTkLabel(
             interno, text=exibir_nome(reg["nome"]), font=fonte(22, "bold"), text_color=T.BRANCO,

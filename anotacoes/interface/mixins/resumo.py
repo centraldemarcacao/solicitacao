@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 import customtkinter as ctk
 
 from anotacoes import theme as T
+from anotacoes.nucleo import recursos as rec
 from anotacoes.nucleo.database import STATUS_PENDENTE
 from anotacoes.interface.icons import icone
 from anotacoes.nucleo.util import (
@@ -116,8 +117,17 @@ class ResumoMixin:
             else:
                 texto = "Retorno hoje"
             motivos[reg[0]].append(texto)
+        mostrar_tempo = self.prefs.recurso(rec.TEMPO_URGENTE)
+        limite = self.prefs.urgente_limite_horas
         for reg in urgentes:
-            motivos[reg[0]].append("Urgente")
+            tempo = rec.tempo_decorrido(reg[1], agora) if mostrar_tempo else None
+            if tempo is None:
+                motivos[reg[0]].append("Urgente")
+            else:
+                texto = f"Urgente há {rec.rotulo_tempo(tempo)}"
+                if rec.urgente_parado(reg[1], agora, limite):
+                    texto += f" (passou de {limite}h)"
+                motivos[reg[0]].append(texto)
         for reg in antigos:
             dias = (hoje - datetime.strptime(reg[1][:10], "%Y-%m-%d").date()).days
             motivos[reg[0]].append(f"Pendente há {plural(dias, 'dia', 'dias')}")

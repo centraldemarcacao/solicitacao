@@ -819,12 +819,64 @@ app._ordenar_por("data_hora"); app._ordenar_por("data_hora") if app._ordem[1] is
 app.mostrar_pagina("resumo")
 check(app.paginas["resumo"].mapped, "página Resumo do dia abre")
 itens, nr, nu, na = app.itens_do_resumo()
-check(nu >= 1 and any(r[2] == "Urgente Teste" and "Urgente" in m for r, m in itens), "resumo lista o urgente com o motivo")
+check(nu >= 1 and any(r[2] == "Urgente Teste" and any(x.startswith("Urgente") for x in m) for r, m in itens), "resumo lista o urgente com o motivo")
 check(app.res_c_urg.cget if False else True, "cartões do resumo atualizados")
 check(len(app.lista_resumo.kids) >= 1, "lista do resumo preenchida")
 check(app.ha_algo_para_ver() is True, "há algo para ver quando existe urgente pendente")
 # detalhes por id (a partir do resumo)
 app.ver_detalhes(u[0]); check(True, "detalhes abre direto pelo id (botão Abrir do resumo)")
+# --- Urgentes: topo do Histórico, tempo, alerta de parado e chaves em Configurações > Recursos
+from datetime import datetime as _dt, timedelta as _td
+from anotacoes.nucleo import recursos as _rec
+check(app.prefs.recurso(_rec.URGENTES_NO_TOPO) and app.prefs.recurso(_rec.ALERTA_URGENTE), "recursos: padrão ligado")
+_ant = app.db.inserir("Mais recente comum", "1", "comum")
+_ant2 = app.db.inserir("Urgente antiga", "2", "grave", prioridade="Urgente")
+_velha = (_dt.now() - _td(hours=3, minutes=20)).strftime("%Y-%m-%d %H:%M:%S")
+_c = app.db._conectar(); _c.execute("UPDATE solicitacoes SET data_hora = ? WHERE id = ?", (_velha, _ant2)); _c.commit(); _c.close()
+app.mostrar_pagina("historico"); app.filtro_status.set("Todos"); app._ordem = ("data_hora", True); app.atualizar_historico()
+_nomes = [tr.rows[i]["values"][2] for i in tr.get_children()]
+check(_nomes[:2] == ["Urgente Teste", "Urgente antiga"] or _nomes[:2] == ["Urgente antiga", "Urgente Teste"], "urgentes: pendentes urgentes vêm primeiro no Histórico")
+check(tr.rows[linha("Urgente antiga")]["tags"] == ("urgente",) or "urgente" in str(tr.rows[linha("Urgente antiga")].get("tags")), "urgentes: linha destacada")
+app.definir_recurso(_rec.URGENTES_NO_TOPO, False)
+_nomes = [tr.rows[i]["values"][2] for i in tr.get_children()]
+check(_nomes.index("Mais recente comum") < _nomes.index("Urgente antiga"), "urgentes: com o recurso desligado volta a ordem normal")
+app.definir_recurso(_rec.URGENTES_NO_TOPO, True)
+_itens, *_ = app.itens_do_resumo()
+_mot = next(m for r, m in _itens if r[2] == "Urgente antiga")
+check(any("Urgente há 3h20" in x and "passou de 2h" in x for x in _mot), "urgentes: Resumo mostra 'há 3h20 (passou de 2h)'")
+app.definir_recurso(_rec.TEMPO_URGENTE, False)
+_itens, *_ = app.itens_do_resumo()
+check(next(m for r, m in _itens if r[2] == "Urgente antiga") == ["Urgente"], "urgentes: sem o recurso de tempo o motivo é só 'Urgente'")
+app.definir_recurso(_rec.TEMPO_URGENTE, True)
+# alerta de urgente parado
+_n0 = len(app.kids)
+app._urgentes_cache = (None, []); app._urgentes_avisados.clear()
+app._checar_urgentes(_dt.now())
+_dlgu = [k for k in app.kids if type(k).__name__ == "DialogoUrgentes"]
+check(len(_dlgu) == 1, "urgentes: alerta abre para a urgente parada (a recente não entra)")
+app._checar_urgentes(_dt.now()); app._urgentes_cache = (None, [])
+app._checar_urgentes(_dt.now())
+check(len([k for k in app.kids if type(k).__name__ == "DialogoUrgentes"]) == 1, "urgentes: não repete o alerta logo em seguida")
+app._dialogo_urgente.destroy()
+app.definir_recurso(_rec.ALERTA_URGENTE, False)
+app._checar_urgentes(_dt.now() + _td(hours=5))
+check(not [k for k in app.kids if type(k).__name__ == "DialogoUrgentes"], "urgentes: recurso desligado não alerta")
+app.definir_recurso(_rec.ALERTA_URGENTE, True)
+# aba Recursos
+app.mostrar_pagina("config"); app.abrir_aba_config("Recursos")
+check(set(app._sw_recursos) == {r.chave for r in _rec.RECURSOS} and app._aba_recursos.mapped, "recursos: aba lista todas as chaves")
+app._sw_recursos[_rec.ALERTA_URGENTE].deselect(); app.definir_recurso(_rec.ALERTA_URGENTE, False)
+check(app.menu_limite_urgente.cget("state") == "disabled" and not app.prefs.recurso(_rec.ALERTA_URGENTE), "recursos: desligar o alerta bloqueia o tempo-limite")
+app.definir_recurso(_rec.ALERTA_URGENTE, True)
+app._ao_escolher_limite_urgente("8 horas")
+check(app.prefs.urgente_limite_horas == 8 and "urgente_limite_horas" in open(os.path.join(tmp, "preferencias.json"), encoding="utf-8").read(), "recursos: tempo-limite gravado")
+app._ao_escolher_limite_urgente("2 horas")
+app.definir_recurso(_rec.ALERTAS_PAUSA, False)
+check(app.prefs.alertas_pausa is False, "recursos: chave de pausas usa a preferência existente")
+app.definir_recurso(_rec.ALERTAS_PAUSA, True)
+app.definir_recurso("inexistente", True)   # ignorado sem quebrar
+_c = app.db._conectar(); _c.execute("DELETE FROM solicitacoes WHERE id IN (?, ?)", (_ant, _ant2)); _c.commit(); _c.close()
+app.mostrar_pagina("historico")
 # atalhos e desfazer
 for seq in ("<Control-n>", "<Control-f>", "<Control-e>", "<Control-p>", "<Control-z>", "<Control-y>", "<Control-t>", "<Control-s>", "<Control-N>", "<F1>"):
     check(seq in app.binds, f"atalho {seq} registrado")
@@ -989,7 +1041,7 @@ app.clipboard_clear = lambda: copiado.clear()
 app.clipboard_append = lambda t: copiado.append(t)
 check("nuvem" not in app.nav and "backup" not in app.nav and "nuvem" not in app.paginas,
       "sem nuvem: menu e páginas não têm item de nuvem")
-check(app._abas_config.keys() == {"Segurança", "Backup", "Diagnóstico"}, "Configurações: sem aba Nuvem")
+check(app._abas_config.keys() == {"Segurança", "Recursos", "Backup", "Diagnóstico"}, "Configurações: sem aba Nuvem")
 
 # --- Identidade personalizável ---
 from anotacoes.interface.mixins import identidade as identidade_gui

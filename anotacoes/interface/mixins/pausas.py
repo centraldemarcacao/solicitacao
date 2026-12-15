@@ -23,6 +23,8 @@ from anotacoes import theme as T
 from anotacoes.interface.icons import icone
 from anotacoes.interface.widgets import alinhar_esquerda, centralizar, fonte
 from anotacoes.nucleo import inicializacao
+from anotacoes.nucleo import recursos as rec
+from anotacoes.nucleo.database import STATUS_PENDENTE
 from anotacoes.nucleo.pausas import (HORARIOS_PADRAO, MODELOS, NOMES_PADRAO,
                                      interpretar_horario, limpar_nome, marcar_avisada,
                                      marcar_retorno_avisado, montar_pausas, pausa_devida,
@@ -163,6 +165,67 @@ class DialogoRetorno(ctk.CTkToplevel):
             self.focus_force()
         except Exception:
             log.debug("Falha ignorada em DialogoRetorno()", exc_info=True)
+
+
+class DialogoUrgentes(ctk.CTkToplevel):
+    """Aviso de solicitações urgentes que continuam pendentes além do tempo-limite. Não é modal;
+    lista até 5 (a mais antiga primeiro) com botão para abrir cada uma."""
+    MAX_LINHAS = 5
+
+    def __init__(self, pai, registros, agora, ao_abrir) -> None:
+        super().__init__(pai, fg_color=T.CARD)
+        self.title("Urgente pendente")
+        self.resizable(False, False)
+        mostradas = registros[:self.MAX_LINHAS]
+        centralizar(self, pai, 500, 250 + 54 * len(mostradas))
+        self.attributes("-topmost", True)
+        ctk.CTkFrame(self, fg_color=T.VERMELHO, height=6, corner_radius=0).pack(fill="x")
+        corpo = ctk.CTkFrame(self, fg_color="transparent")
+        corpo.pack(fill="both", expand=True, padx=30, pady=(22, 8))
+        topo = ctk.CTkFrame(corpo, fg_color="transparent")
+        topo.pack(fill="x")
+        circulo = ctk.CTkFrame(topo, width=56, height=56, corner_radius=28, fg_color=T.VERMELHO_CLARO)
+        circulo.pack(side="left")
+        circulo.pack_propagate(False)
+        ctk.CTkLabel(circulo, text="", image=icone("warning", T.VERMELHO, 28)).place(
+            relx=0.5, rely=0.5, anchor="center")
+        textos = ctk.CTkFrame(topo, fg_color="transparent")
+        textos.pack(side="left", padx=(16, 0), fill="x", expand=True)
+        total = len(registros)
+        ctk.CTkLabel(textos, text="Urgente sem atendimento" if total == 1
+                     else f"{total} urgentes sem atendimento", font=fonte(19, "bold"),
+                     text_color=T.TEXTO, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(textos, text="Pendente além do tempo-limite", font=fonte(13, "bold"),
+                     text_color=T.VERMELHO, anchor="w").pack(anchor="w")
+        for reg in mostradas:
+            tempo = rec.tempo_decorrido(reg[1], agora)
+            linha = ctk.CTkFrame(corpo, fg_color="transparent")
+            linha.pack(fill="x", pady=(10, 0))
+            ctk.CTkButton(
+                linha, text="Abrir", width=76, height=34, font=fonte(13, "bold"),
+                fg_color="transparent", text_color=T.TEAL, border_width=2, border_color=T.TEAL,
+                hover_color=T.TEAL_CLARO,
+                command=lambda i=reg[0]: (self.destroy(), ao_abrir(i))).pack(side="right")
+            nome = (reg[2] or "").strip() or "Sem nome"
+            ctk.CTkLabel(
+                linha, text=f"{nome}  •  urgente há {rec.rotulo_tempo(tempo) if tempo else '?'}",
+                font=fonte(14), text_color=T.TEXTO, anchor="w", wraplength=340,
+            ).pack(side="left", fill="x", expand=True)
+        if total > len(mostradas):
+            ctk.CTkLabel(corpo, text=f"e mais {total - len(mostradas)} no Resumo do dia.",
+                         font=fonte(13), text_color=T.TEXTO_SUAVE, anchor="w").pack(anchor="w", pady=(10, 0))
+        botoes = ctk.CTkFrame(self, fg_color="transparent")
+        botoes.pack(fill="x", padx=30, pady=(8, 22))
+        ctk.CTkButton(botoes, text="Ok", width=90, height=42, font=fonte(14, "bold"),
+                      fg_color=T.VERMELHO, hover_color=T.VERMELHO_HOVER, text_color=T.SOBRE_COR,
+                      command=self.destroy).pack(side="right")
+        self.bind("<Escape>", lambda _e: self.destroy())
+        try:
+            self.deiconify()
+            self.lift()
+            self.focus_force()
+        except Exception:
+            log.debug("Falha ignorada em DialogoUrgentes()", exc_info=True)
 
 
 class DialogoHorariosPausa(ctk.CTkToplevel):
@@ -322,6 +385,9 @@ class PausasMixin:
         self._dialogo_retorno = None
         self._retornos_avisados = set()  # (data, id, "HH:MM") já avisados
         self._retornos_cache = (None, [])  # (minuto da consulta, itens de hoje com horário)
+        self._dialogo_urgente = None
+        self._urgentes_avisados = {}       # id -> quando foi o último aviso de urgente parado
+        self._urgentes_cache = (None, [])  # (minuto da consulta, urgentes pendentes)
         self._dialogo_horarios = None
         self._pausas = montar_pausas(self.prefs.horarios_pausa, self.prefs.nomes_pausa)
         self.after(INTERVALO_MS, self._ciclo_pausas)
@@ -336,6 +402,7 @@ class PausasMixin:
                     marcar_avisada(self._pausas_avisadas, pausa, agora.date())
                     self._avisar_pausa(pausa)
             self._checar_retornos(agora)       # retorno agendado avisa SEMPRE (sino só vale p/ pausas)
+            self._checar_urgentes(agora)       # urgente parado: chave própria em Configurações > Recursos
         except Exception:
             log.debug("Falha no ciclo de alertas", exc_info=True)   # nunca para o laço
         self.after(INTERVALO_MS, self._ciclo_pausas)
@@ -356,6 +423,41 @@ class PausasMixin:
             return
         marcar_retorno_avisado(self._retornos_avisados, item, agora.date())
         self._avisar_retorno(item)
+
+    def _checar_urgentes(self, agora) -> None:
+        """Urgente pendente além do tempo-limite: avisa (e lembra de novo a cada intervalo igual ao
+        limite). Só com o recurso ligado; consulta o banco no máximo uma vez por minuto."""
+        if not self.prefs.recurso(rec.ALERTA_URGENTE):
+            return
+        minuto = agora.strftime("%Y-%m-%d %H:%M")
+        if self._urgentes_cache[0] != minuto:
+            try:
+                itens = self.db.listar(status=STATUS_PENDENTE, so_urgentes=True)
+            except Exception:
+                log.debug("Falha ao consultar urgentes pendentes", exc_info=True)
+                itens = []
+            self._urgentes_cache = (minuto, itens)
+        else:
+            return          # já verificado neste minuto
+        devidos = rec.urgentes_para_avisar(self._urgentes_cache[1], agora,
+                                           self.prefs.urgente_limite_horas, self._urgentes_avisados)
+        if devidos:
+            self._avisar_urgentes(devidos, agora)
+
+    def _avisar_urgentes(self, registros, agora) -> None:
+        anterior = self._dialogo_urgente
+        if anterior is not None:
+            try:
+                anterior.destroy()
+            except Exception:
+                log.debug("Falha ao fechar o aviso de urgente anterior", exc_info=True)
+        try:
+            self._dialogo_urgente = DialogoUrgentes(self, registros, agora, self._abrir_do_alerta)
+        except Exception:
+            self._dialogo_urgente = None
+            self.toast.mostrar(f"{len(registros)} solicitação(ões) urgente(s) pendente(s) além do "
+                               f"limite de {self.prefs.urgente_limite_horas}h", "aviso", 15000)
+        self._bipar(BIPES)
 
     def _avisar_retorno(self, item) -> None:
         anterior = self._dialogo_retorno
