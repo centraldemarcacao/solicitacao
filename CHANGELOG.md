@@ -4,6 +4,8 @@ Formato: versão mais recente primeiro. As versões são publicadas em **Release
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
 ## 3.5.0 — Imagens anexadas
+* **Urgentes**: (1) **alerta de urgente parado** — janela com sinal quando uma urgente continua pendente além do tempo-limite (1, 2, 4, 8, 12 ou 24 h; padrão 2 h) e lembrete repetido no mesmo intervalo; (2) **urgentes no topo do Histórico**, com a linha destacada; (4) **"urgente há 3h20"** no Resumo (com "passou de 2h") e nos detalhes.
+* **Configurações > Recursos** (aba nova): chaves liga/desliga para cada funcionalidade opcional — alerta de urgente parado, urgentes no topo, tempo de urgente, alertas de pausa e arrastar-e-soltar de imagens — e o tempo-limite do alerta. Valores inválidos no arquivo de preferências voltam ao padrão.
 * **Contatos ativos**: novos campos **Convênio** (texto livre; a busca também encontra por ele) e **Tipo de consulta** (1ª vez, Tratamento ou Consulta), ambos opcionais, no cadastro, na edição, na ficha e na lista. A ficha do paciente foi reorganizada em blocos (CPF, telefone, convênio, tipo de consulta, observação com quebras de linha alinhadas à esquerda) e o histórico e as imagens passaram a abas, dando mais espaço a cada um. Bancos antigos ganham as colunas sozinhos.
 * **Modelos de anotação**: cada modelo agora aceita até 2000 caracteres (antes 300, e o excedente era cortado sem aviso); acima disso o programa avisa. A caixa cresce com o texto, a lista rola e os botões Salvar/Cancelar ficam sempre visíveis.
 * **Revisão geral**: rótulo do campo CPF simplificado (sem "opcional"); análise estática (bugbear, erros de sintaxe, imports) e testes sem problemas encontrados.

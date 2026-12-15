@@ -294,6 +294,39 @@ def main() -> int:
     app.atualizar_contatos()
     passo("contatos: lista, histórico e janelas")
 
+    # Urgentes (alerta de parado, topo do Histórico, tempo) e aba Recursos de Configurações
+    from datetime import datetime as _dt, timedelta as _td
+    from anotacoes.nucleo import recursos as _rec
+    uid = app.db.inserir("Urgente Real", "1", "caso grave", prioridade="Urgente")
+    _c = app.db._conectar()
+    _c.execute("UPDATE solicitacoes SET data_hora = ? WHERE id = ?",
+               ((_dt.now() - _td(hours=3)).strftime("%Y-%m-%d %H:%M:%S"), uid))
+    _c.commit(); _c.close()
+    app.mostrar_pagina("historico")
+    app.atualizar_historico()
+    processar(app)
+    primeira = app.tabela.tree.get_children()[0]
+    assert app.tabela.tree.item(primeira, "values")[2] == "Urgente Real", "urgente não ficou no topo"
+    assert "urgente" in app.tabela.tree.item(primeira, "tags"), "linha urgente sem destaque"
+    app._urgentes_cache = (None, [])
+    app._urgentes_avisados.clear()
+    app._checar_urgentes(_dt.now())
+    processar(app)
+    avisos = [w for w in app.winfo_children() if type(w).__name__ == "DialogoUrgentes"]
+    assert avisos and avisos[0].winfo_exists(), "alerta de urgente parado não abriu"
+    avisos[0].destroy()
+    app.mostrar_pagina("config")
+    app.abrir_aba_config("Recursos")
+    processar(app)
+    assert app._aba_recursos.winfo_viewable(), "aba Recursos não apareceu"
+    app.definir_recurso(_rec.ALERTA_URGENTE, False)
+    processar(app)
+    assert str(app.menu_limite_urgente.cget("state")) == "disabled"
+    app.definir_recurso(_rec.ALERTA_URGENTE, True)
+    app.abrir_aba_config("Segurança")
+    c2 = app.db._conectar(); c2.execute("DELETE FROM solicitacoes WHERE id = ?", (uid,)); c2.commit(); c2.close()
+    passo("urgentes: topo, alerta e aba Recursos")
+
     # --- imagens anexadas: painel, miniaturas, visualizador e seletor de área (Tk real) ---
     from PIL import Image
     from anotacoes.interface import anexos as anexos_gui

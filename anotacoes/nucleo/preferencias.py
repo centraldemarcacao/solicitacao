@@ -14,6 +14,7 @@ from anotacoes.nucleo import lgpd
 from anotacoes.nucleo.modelos import validar_modelos
 from anotacoes.nucleo.pausas import horarios_validos, nomes_validos
 from anotacoes.nucleo.prazos import validar_prazos
+from anotacoes.nucleo.recursos import ALERTAS_PAUSA, PADROES, limite_valido
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +26,8 @@ CHAVE_PRAZOS_RETORNO = "prazos_retorno"
 CHAVE_PRIMEIRO_USO = "primeiro_uso_concluido"
 CHAVE_LGPD_DESCRICAO = "lgpd_modo_descricao"
 CHAVE_LGPD_ANONIMIZAR = "lgpd_anonimizar"
+CHAVE_RECURSOS = "recursos"
+CHAVE_LIMITE_URGENTE = "urgente_limite_horas"
 
 
 def deve_mostrar_primeiro_uso(concluido: bool, total_registros: int, tem_pin: bool) -> bool:
@@ -62,6 +65,35 @@ class Preferencias:
     @alertas_pausa.setter
     def alertas_pausa(self, ativo: bool) -> None:
         self.dados[CHAVE_ALERTAS_PAUSA] = bool(ativo)
+
+    def recurso(self, chave: str) -> bool:
+        """Funcionalidade opcional ligada? (chaves em nucleo/recursos.py). Valor ausente ou
+        inválido -> padrão. Os alertas de pausa usam a preferência antiga `alertas_pausa`."""
+        if chave == ALERTAS_PAUSA:
+            return self.alertas_pausa
+        guardados = self.dados.get(CHAVE_RECURSOS)
+        valor = guardados.get(chave) if isinstance(guardados, dict) else None
+        return valor if isinstance(valor, bool) else PADROES.get(chave, False)
+
+    def definir_recurso(self, chave: str, ativo: bool) -> None:
+        if chave == ALERTAS_PAUSA:
+            self.alertas_pausa = ativo
+            return
+        if chave not in PADROES:
+            raise KeyError(f"Recurso desconhecido: {chave}")
+        guardados = self.dados.get(CHAVE_RECURSOS)
+        if not isinstance(guardados, dict):
+            guardados = self.dados[CHAVE_RECURSOS] = {}
+        guardados[chave] = bool(ativo)
+
+    @property
+    def urgente_limite_horas(self) -> int:
+        """Tempo-limite (horas) do alerta de urgente parado. Padrão: 2."""
+        return limite_valido(self.dados.get(CHAVE_LIMITE_URGENTE))
+
+    @urgente_limite_horas.setter
+    def urgente_limite_horas(self, horas: int) -> None:
+        self.dados[CHAVE_LIMITE_URGENTE] = limite_valido(horas)
 
     @property
     def horarios_pausa(self) -> dict:
