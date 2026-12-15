@@ -23,6 +23,7 @@ import customtkinter as ctk
 from anotacoes import theme as T
 from anotacoes.atualizacao import updater
 from anotacoes.nucleo import configuracao, instancia
+from anotacoes.nucleo import recursos as rec
 from anotacoes.nucleo.configuracao import origens_de_atualizacao
 from anotacoes.interface.widgets import DialogoConfirmacao, centralizar, fonte, tornar_modal
 
@@ -52,16 +53,21 @@ class AtualizacaoMixin:
                 "A última atualização não foi aplicada. Peça à TI para copiar o novo .exe por "
                 "cima do atual (veja atualizacao.log).", "aviso", 12000))
         if atualizacao_configurada() and configuracao.booleano("atualizacao_automatica", True):
-            self.after(4000, lambda: self._verificar_atualizacao(manual=False))
+            self.after(4000, self._verificar_automatica)
             self.after(INTERVALO_VERIFICACAO_MS, self._reverificar_periodicamente)
 
     def _reverificar_periodicamente(self) -> None:
         """Nova consulta silenciosa de tempos em tempos (a rede/certificado pode ter sido
         consertado desde a última falha)."""
         try:
-            self._verificar_atualizacao(manual=False)
+            self._verificar_automatica()
         finally:
             self.after(INTERVALO_VERIFICACAO_MS, self._reverificar_periodicamente)
+
+    def _verificar_automatica(self) -> None:
+        """Consulta silenciosa, só com a chave "Procurar atualizações sozinho" ligada (Recursos)."""
+        if self.prefs.recurso(rec.ATUALIZACAO_AUTOMATICA):
+            self._verificar_atualizacao(manual=False)
 
     # --- Verificação ----------------------------------------------------
     def verificar_atualizacao_manual(self) -> None:

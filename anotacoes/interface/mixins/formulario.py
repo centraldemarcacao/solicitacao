@@ -19,6 +19,7 @@ from anotacoes.interface.widgets import (
     fonte,
 )
 from anotacoes.nucleo import lgpd
+from anotacoes.nucleo import recursos as rec
 from anotacoes.nucleo.anexos import ORIGEM_SOLICITACAO
 from anotacoes.nucleo.database import (
     MAX_DESCRICAO,
@@ -318,12 +319,13 @@ class FormularioMixin:
             return texto
         return n[:2] + (":" + n[2:] if len(n) > 2 else "")
 
-    @classmethod
-    def _ligar_mascara_hora(cls, entrada) -> None:
+    def _ligar_mascara_hora(self, entrada) -> None:
         """Digitando só números, coloca os dois pontos: 1430 -> 14:30."""
         def aplicar(_evento=None):
+            if not self.prefs.recurso(rec.MASCARAS_AUTOMATICAS):
+                return
             texto = entrada.get()
-            novo = cls._mascarar_hora(texto)
+            novo = self._mascarar_hora(texto)
             if novo != texto:
                 entrada.delete(0, "end")
                 entrada.insert(0, novo)
@@ -386,11 +388,12 @@ class FormularioMixin:
         """Digitando só números, a máscara aparece: 12345678909 -> 123.456.789-09."""
         return formatar_cpf(texto) if somente_digitos(texto) == re.sub(r"[.\-\s]", "", texto) else texto
 
-    @classmethod
-    def _ligar_mascara_cpf(cls, entrada) -> None:
+    def _ligar_mascara_cpf(self, entrada) -> None:
         def aplicar(_evento=None):
+            if not self.prefs.recurso(rec.MASCARAS_AUTOMATICAS):
+                return
             texto = entrada.get()
-            novo = cls._mascarar_cpf(texto)
+            novo = self._mascarar_cpf(texto)
             if novo != texto:
                 entrada.delete(0, "end")
                 entrada.insert(0, novo)
@@ -469,7 +472,7 @@ class FormularioMixin:
         """Ao sair do campo Contato: máscara de telefone e aviso se o texto parecer um CPF."""
         def ao_sair(_evento=None):
             texto = entrada.get().strip()
-            novo = formatar_contato(texto)
+            novo = formatar_contato(texto) if self.prefs.recurso(rec.MASCARAS_AUTOMATICAS) else texto
             if novo != texto:
                 entrada.delete(0, "end")
                 entrada.insert(0, novo)

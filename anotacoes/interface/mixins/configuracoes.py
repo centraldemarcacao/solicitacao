@@ -160,6 +160,11 @@ class ConfiguracoesMixin:
             self.toast.mostrar("Não foi possível gravar a preferência.", "erro")
         if chave == rec.ALERTAS_PAUSA:
             self._atualizar_botao_pausas()
+        if chave == rec.MODELOS_BALOES:
+            try:
+                self._montar_modelos()
+            except Exception:
+                log.debug("Falha ao refazer os balões de modelos", exc_info=True)
         if chave == rec.ALERTA_URGENTE:
             self._urgentes_cache = (None, [])
             self._urgentes_avisados.clear()
