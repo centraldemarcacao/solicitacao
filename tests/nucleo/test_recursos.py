@@ -110,5 +110,22 @@ class TestPreferencias(unittest.TestCase):
             p.definir_recurso("nao_existe", True)
 
 
+class TestDefinirPrioridade(unittest.TestCase):
+    def test_marca_e_desmarca_so_pendentes(self):
+        from anotacoes.nucleo.database import Database
+        with tempfile.TemporaryDirectory() as d:
+            db = Database(os.path.join(d, "t.db"))
+            a, b, c = (db.inserir(n, "1", "x") for n in ("A", "B", "C"))
+            db.atualizar_status(c, "Atendida")
+            self.assertEqual(db.definir_prioridade([a, b, c], "Urgente"), 2)   # atendida fica de fora
+            self.assertEqual(db.obter(a)[7], "Urgente")
+            self.assertEqual(db.obter(c)[7], "Normal")
+            self.assertEqual(db.definir_prioridade([a, b], "Urgente"), 0)      # nada muda
+            self.assertEqual(db.definir_prioridade([a], "Normal"), 1)
+            self.assertEqual(db.definir_prioridade([], "Urgente"), 0)
+            with self.assertRaises(ValueError):
+                db.definir_prioridade([a], "Máxima")
+
+
 if __name__ == "__main__":
     unittest.main()

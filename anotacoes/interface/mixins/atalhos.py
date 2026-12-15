@@ -32,6 +32,7 @@ ATALHOS = (
     ("Ctrl + Z", "Desfazer (num campo: a digitação; fora: status, exclusão ou edição)"),
     ("Ctrl + Y", "Refazer o que foi desfeito"),
     ("Ctrl + A", "Selecionar todo o texto do campo"),
+    ("Ctrl + U", "Marcar ou tirar a urgência das solicitações selecionadas (Histórico)"),
     ("Ctrl + T", "Alternar entre tema claro e escuro"),
     ("Ctrl + L", "Ligar ou desligar os alertas de pausa"),
     ("Ctrl + B", "Bloquear o programa (quando há PIN)"),
@@ -57,6 +58,7 @@ class AtalhosMixin:
             ("n", self._atalho_novo), ("f", self._atalho_buscar),
             ("e", self._atalho_exportar), ("p", self._atalho_imprimir),
             ("z", self._atalho_desfazer), ("y", self._atalho_refazer),
+            ("u", self._atalho_urgente),
             ("t", lambda: self.alternar_tema()),
             ("l", lambda: self.alternar_alertas_pausa()),
             ("b", lambda: self.bloquear()),
@@ -87,6 +89,11 @@ class AtalhosMixin:
     def _atalho_exportar(self) -> None:
         self.mostrar_pagina("historico")
         self.exportar_csv()
+
+    def _atalho_urgente(self) -> None:
+        # Num campo de texto não faz nada (Ctrl+U não é usado para editar); no Histórico alterna.
+        if self.paginas.get("historico") is not None and self.paginas["historico"].winfo_ismapped():
+            self.alternar_urgente()
 
     def _atalho_imprimir(self) -> None:
         self.mostrar_pagina("historico")

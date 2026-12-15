@@ -48,7 +48,7 @@ class ResumoMixin:
         for i in range(3):
             cartoes.grid_columnconfigure(i, weight=1, uniform="resumo")
         self.res_c_ret = CartaoNumero(cartoes, "Retornos a fazer", T.VERMELHO, T.VERMELHO_CLARO, "warning")
-        self.res_c_urg = CartaoNumero(cartoes, "Urgentes pendentes", T.AMBAR, T.AMBAR_CLARO, "clock")
+        self.res_c_urg = CartaoNumero(cartoes, "Urgentes pendentes", T.VERMELHO, T.VERMELHO_CLARO, "warning")
         self.res_c_ant = CartaoNumero(
             cartoes, f"Pendentes há mais de {DIAS_ANTIGO} dias", T.TEAL, T.TEAL_CLARO, "list")
         self.res_c_ret.grid(row=0, column=0, sticky="ew", padx=(0, 8))

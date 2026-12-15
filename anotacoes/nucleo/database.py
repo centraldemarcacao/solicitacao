@@ -546,6 +546,20 @@ class Database(ContatosMixin, AnexosMixin):
         params.extend([int(registro_id), STATUS_PENDENTE])
         return self._executar(sql, tuple(params)).rowcount > 0
 
+    def definir_prioridade(self, ids: Iterable[int], prioridade: str) -> int:
+        """Marca ("Urgente") ou desmarca ("Normal") a urgência de várias solicitações de uma vez.
+        Só mexe nas PENDENTES que não estão na lixeira (as atendidas são anonimizadas e ficam
+        como estão). Retorna quantas foram alteradas (só conta as que realmente mudaram)."""
+        prioridade = validar_prioridade(prioridade)
+        ids = [int(i) for i in ids]
+        if not ids:
+            return 0
+        marcadores = ",".join("?" * len(ids))
+        return self._executar(
+            f"UPDATE solicitacoes SET prioridade = ?, editado_em = ? WHERE excluido_em IS NULL "
+            f"AND status = ? AND prioridade != ? AND id IN ({marcadores})",
+            (prioridade, agora(), STATUS_PENDENTE, prioridade, *ids)).rowcount
+
     def listar(
         self,
         filtro: str = "",

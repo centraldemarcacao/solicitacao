@@ -648,7 +648,7 @@ class FormularioMixin:
         self.res_pend = self._linha_resumo(r, "Pendentes", T.AMBAR)
         self.res_aten = self._linha_resumo(r, "Atendidas", T.VERDE)
         self.res_retornos = self._linha_resumo(r, "Retornos a fazer", T.VERMELHO)
-        self.res_urgentes = self._linha_resumo(r, "Urgentes pendentes", T.AMBAR)
+        self.res_urgentes = self._linha_resumo(r, "Urgentes pendentes", T.VERMELHO)
 
         recentes = self._card(lateral)
         recentes.pack(fill="both", expand=True, pady=(22, 0))

@@ -617,21 +617,21 @@ class _Ev: x = 5; y = 5; x_root = 300; y_root = 400
 app._abrir_menu_contexto(_Ev())
 m = app._menu_popup
 check(m is not None and not m.dead, "clique direito abre o menu suspenso")
-check([i.rotulo for _, i in m._acoes] == ["Ver detalhes", "Editar", "Marcar como atendida",
+check([i.rotulo for _, i in m._acoes] == ["Ver detalhes", "Editar", "Marcar / tirar urgente", "Marcar como atendida",
       "Marcar como pendente", "Excluir"], "menu de contexto: opções na ordem certa")
-check([i.atalho for _, i in m._acoes] == ["Enter", "F2", None, None, "Del"], "menu de contexto: dicas de atalho")
+check([i.atalho for _, i in m._acoes] == ["Enter", "F2", "Ctrl+U", None, None, "Del"], "menu de contexto: dicas de atalho")
 check(all(i.icone for _, i in m._acoes), "menu de contexto: toda opção tem ícone")
-check([i.perigo for _, i in m._acoes] == [False] * 4 + [True], "só 'Excluir' é perigosa (vermelha)")
+check([i.perigo for _, i in m._acoes] == [False] * 5 + [True], "só 'Excluir' é perigosa (vermelha)")
 check(m._geo.endswith("+300+400") or "+300+" in m._geo, "menu abre na posição do clique")
 m._destacar(0)
 check(m._acoes[0][0].cget("fg_color") == _Tm.SELECAO, "passar o mouse destaca a opção")
-m._destacar(4)
-check(m._acoes[0][0].cget("fg_color") == "transparent" and m._acoes[4][0].cget("fg_color") == _Tm.VERMELHO_CLARO,
+m._destacar(5)
+check(m._acoes[0][0].cget("fg_color") == "transparent" and m._acoes[5][0].cget("fg_color") == _Tm.VERMELHO_CLARO,
       "destaque anterior sai e 'Excluir' usa o vermelho claro")
 m._mover(1)
 check(m._atual == 0, "seta para baixo na última opção volta à primeira")
 m._mover(-1)
-check(m._atual == 4, "seta para cima na primeira opção vai para a última")
+check(m._atual == 5, "seta para cima na primeira opção vai para a última")
 m.binds["<Escape>"][0](None)
 check(m.dead and app._menu_popup is None, "Esc fecha o menu")
 
@@ -901,6 +901,28 @@ check(_chamadas == [False], "recursos: com a chave ligada consulta em silêncio"
 app.definir_recurso("inexistente", True)   # ignorado sem quebrar
 _c = app.db._conectar(); _c.execute("DELETE FROM solicitacoes WHERE id IN (?, ?)", (_ant, _ant2)); _c.commit(); _c.close()
 app.mostrar_pagina("historico")
+# urgência com um clique / Ctrl+U
+app.mostrar_pagina("historico"); app.filtro_status.set("Todos"); app.atualizar_historico()
+_r1 = app.db.inserir("Clique Um", "1", "x"); _r2 = app.db.inserir("Clique Dois", "2", "y", prioridade="Urgente")
+app.atualizar_historico()
+app.tabela.selecionados = lambda: [str(_r1)]
+app.alternar_urgente()
+check(app.db.obter(_r1)[7] == "Urgente", "urgência: um clique marca como urgente")
+app.alternar_urgente()
+check(app.db.obter(_r1)[7] == "Normal", "urgência: de novo tira a urgência")
+app.tabela.selecionados = lambda: [str(_r1), str(_r2)]
+app.alternar_urgente()
+check(app.db.obter(_r1)[7] == "Urgente" and app.db.obter(_r2)[7] == "Urgente", "urgência: mistura de selecionados -> marca todos")
+app.alternar_urgente()
+check(app.db.obter(_r1)[7] == "Normal" and app.db.obter(_r2)[7] == "Normal", "urgência: todos urgentes -> tira de todos")
+app.db.atualizar_status(_r1, "Atendida")
+app.tabela.selecionados = lambda: [str(_r1)]
+app.alternar_urgente()
+check(app.db.obter(_r1)[7] == "Normal" and "pendentes" in app.toast._rotulo.cget("text"), "urgência: atendida não é alterada")
+app._atalho_urgente()
+check("<Control-u>" in app.binds and "<Control-U>" in app.binds, "atalho Ctrl+U registrado")
+_c = app.db._conectar(); _c.execute("DELETE FROM solicitacoes WHERE id IN (?, ?)", (_r1, _r2)); _c.commit(); _c.close()
+app.tabela.__dict__.pop("selecionados", None)
 # atalhos e desfazer
 for seq in ("<Control-n>", "<Control-f>", "<Control-e>", "<Control-p>", "<Control-z>", "<Control-y>", "<Control-t>", "<Control-s>", "<Control-N>", "<F1>"):
     check(seq in app.binds, f"atalho {seq} registrado")
