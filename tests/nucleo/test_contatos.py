@@ -43,19 +43,51 @@ class TestPacientes(BaseContatos):
     def test_convenio_e_tipo_de_consulta(self):
         cid = self.db.criar_contato("Ana", "", "1", "", "  Unimed   Fortaleza ", "Tratamento")
         c = self.db.obter_contato(cid)
-        self.assertEqual(c[6:], ("Unimed Fortaleza", "Tratamento"))
-        self.assertEqual(self.db.listar_contatos()[0][7:], ("Unimed Fortaleza", "Tratamento"))
+        self.assertEqual(c[6:8], ("Unimed Fortaleza", "Tratamento"))
+        self.assertEqual(self.db.listar_contatos()[0][7:9], ("Unimed Fortaleza", "Tratamento"))
         self.assertEqual([r[1] for r in self.db.listar_contatos("unimed")], ["Ana"])   # busca por convênio
         self.assertEqual(self.db.listar_contatos("sus"), [])
         self.assertTrue(self.db.atualizar_contato(cid, "Ana", "", "1", "", "SUS", ""))
-        self.assertEqual(self.db.obter_contato(cid)[6:], ("SUS", ""))
-        self.assertEqual(self.db.obter_contato(self.db.criar_contato("Bia", "", "2"))[6:], ("", ""))
+        self.assertEqual(self.db.obter_contato(cid)[6:8], ("SUS", ""))
+        self.assertEqual(self.db.obter_contato(self.db.criar_contato("Bia", "", "2"))[6:8], ("", ""))
         for tipo in nc.TIPOS_CONSULTA:
             self.assertTrue(self.db.criar_contato("T", "", "3", "", "", tipo))
         with self.assertRaises(ValueError):
             self.db.criar_contato("X", "", "1", "", "", "Retorno")
         with self.assertRaises(ValueError):
             self.db.criar_contato("X", "", "1", "", "C" * (nc.MAX_CONVENIO + 1))
+
+    def test_retorno_do_contato(self):
+        from datetime import date, timedelta
+        hoje = date.today().isoformat()
+        amanha = (date.today() + timedelta(days=1)).isoformat()
+        cid = self.db.criar_contato("Rita", "", "85999990000", "", "", "", amanha, "14:30")
+        self.assertEqual(self.db.obter_contato(cid)[8:], (amanha, "14:30"))
+        # atualizar sem mexer em retorno mantém; None remove
+        self.assertTrue(self.db.atualizar_contato(cid, "Rita", "", "85999990000", "novo"))
+        self.assertEqual(self.db.obter_contato(cid)[8:], (amanha, "14:30"))
+        self.assertTrue(self.db.atualizar_contato(cid, "Rita", "", "85999990000", "", retorno_hora=None))
+        self.assertEqual(self.db.obter_contato(cid)[8:], (amanha, None))
+        with self.assertRaises(ValueError):
+            self.db.atualizar_contato(cid, "Rita", "", "1", "", retorno="31/02/2026")
+        with self.assertRaises(ValueError):
+            self.db.criar_contato("Sem data", "", "1", "", "", "", None, "09:00")   # hora sem data
+        with self.assertRaises(ValueError):
+            self.db.criar_contato("Hora ruim", "", "1", "", "", "", hoje, "25:99")
+        # alerta: só os de hoje com horário
+        self.db.atualizar_contato(cid, "Rita", "", "85999990000", "", retorno=hoje, retorno_hora="09:15")
+        outro = self.db.criar_contato("Sem hora", "", "2", "", "", "", hoje, None)
+        self.assertEqual([r[:3] for r in self.db.retornos_contatos_com_horario(hoje)], [(cid, "09:15", "Rita")])
+        self.assertEqual(self.db.contar_retornos_contatos(), 2)
+        self.assertEqual(self.db.listar_contatos("rita")[0][9:], (hoje, "09:15"))
+        # registrar uma ligação cumpre o retorno de hoje
+        self.db.registrar_interacao(cid, "Ligação", "falei com ela")
+        self.assertEqual(self.db.obter_contato(cid)[8:], (None, None))
+        self.assertEqual(self.db.obter_contato(outro)[8], hoje)
+        # retorno futuro não é cumprido por uma ligação
+        self.db.atualizar_contato(cid, "Rita", "", "85999990000", "", retorno=amanha, retorno_hora=None)
+        self.db.registrar_interacao(cid, "WhatsApp", "")
+        self.assertEqual(self.db.obter_contato(cid)[8], amanha)
 
     def test_banco_antigo_ganha_as_colunas(self):
         caminho = os.path.join(self.tmp.name, "antigo.db")
@@ -66,7 +98,7 @@ class TestPacientes(BaseContatos):
                            "INSERT INTO contatos_pacientes (criado_em, nome) VALUES ('2026-01-01 10:00:00', 'Velho');")
         conn.commit(); conn.close()
         db = Database(caminho)
-        self.assertEqual(db.obter_contato(1)[2:], ("Velho", "", "", "", "", ""))
+        self.assertEqual(db.obter_contato(1)[2:], ("Velho", "", "", "", "", "", None, None))
 
     def test_atualizar_e_excluir(self):
         cid = self.db.criar_contato("Ana", "", "1")

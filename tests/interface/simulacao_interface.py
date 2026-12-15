@@ -1764,19 +1764,44 @@ check(app.lbl_contato_convenio.cget("text") == "Não informado" and app.lbl_cont
 # convênio e tipo de consulta (opcionais)
 check(app._salvar_contato(cid, "Maria A. Souza", "52998224725", "85999998888", "prefere à tarde", None, "Unimed", "1ª vez") is None, "contatos: edita com convênio e tipo")
 check(app.lbl_contato_convenio.cget("text") == "Unimed" and app.lbl_contato_tipo.cget("text") == "1ª vez", "contatos: ficha mostra convênio e tipo de consulta")
-check(app.tabela_contatos.tree.rows[str(cid)]["values"][1:] == ("Unimed", "1ª vez"), "contatos: lista mostra convênio e tipo")
+check(app.tabela_contatos.tree.rows[str(cid)]["values"][1:3] == ("Unimed", "1ª vez"), "contatos: lista mostra convênio e tipo")
 check(app._salvar_contato(cid, "Maria A. Souza", "52998224725", "85999998888", "x", None, "A" * 61, "") is not None, "contatos: convênio grande demais é recusado")
 check(app._salvar_contato(cid, "Maria A. Souza", "52998224725", "85999998888", "x", None, "", "Outro") is not None, "contatos: tipo de consulta inválido é recusado")
 app.editar_contato(); dce = app.kids[-1]
 check(dce.ent_convenio.get() == "Unimed" and dce.seg_consulta.get() == "1ª vez", "contatos: editar traz convênio e tipo")
 dce.seg_consulta.set("Nenhum"); dce.ent_convenio.delete(0, "end"); dce._salvar()
-check(app.db.obter_contato(cid)[6:] == ("", ""), "contatos: 'Nenhum' limpa o tipo de consulta")
+check(app.db.obter_contato(cid)[6:8] == ("", ""), "contatos: 'Nenhum' limpa o tipo de consulta")
 app._salvar_contato(cid, "Maria A. Souza", "52998224725", "85999998888", "prefere à tarde", None, "", "")
 # abas Histórico / Imagens
 app.seg_painel.set("Imagens"); app._trocar_painel("Imagens")
 check(app.painel_anexos_contato.mapped and not app.tabela_historico.mapped, "contatos: aba Imagens mostra só as imagens")
 app.seg_painel.set("Histórico"); app._trocar_painel("Histórico")
 check(app.tabela_historico.mapped and not app.painel_anexos_contato.mapped, "contatos: aba Histórico mostra só o histórico")
+app_T = __import__('anotacoes.theme', fromlist=['x'])
+# retorno do contato ativo (data, hora, ficha, lista e alerta)
+from datetime import date as _date, timedelta as _tdd, datetime as _dtt
+_hoje_iso = _date.today().isoformat()
+check(app._salvar_contato(cid, "Maria A. Souza", "52998224725", "85999998888", "x", None, "", "",
+                          retorno=_hoje_iso, retorno_hora=(_dtt.now() - _tdd(minutes=1)).strftime("%H:%M")) is None, "retorno de contato: salva com data e hora")
+check(app.lbl_contato_retorno.cget("text").startswith("Hoje às ") and app.lbl_contato_retorno.cget("text_color") == app_T.VERMELHO, "retorno de contato: ficha mostra 'Hoje às HH:MM' em vermelho")
+_vals = app.tabela_contatos.tree.rows[str(cid)]["values"]
+check(_vals[3].startswith("Hoje") and app.tabela_contatos._tag_base[str(cid)] == "vencida", "retorno de contato: lista mostra Retorno e destaca a linha")
+app._retornos_contatos_avisados.clear(); app._retornos_contatos_cache = (None, [])
+app._checar_retornos_contatos(_dtt.now())
+_dr = [k for k in app.kids if type(k).__name__ == "DialogoRetorno" and not k.dead]
+check(_dr and _dr[-1]._title == "Retornar contato", "retorno de contato: alerta 'Retornar contato' abre no horário")
+app._checar_retornos_contatos(_dtt.now())
+check(len([k for k in app.kids if type(k).__name__ == "DialogoRetorno" and not k.dead]) == len(_dr), "retorno de contato: não repete o alerta")
+app._abrir_contato_do_alerta(cid)
+check(app._contato_atual == cid, "retorno de contato: 'Abrir paciente' seleciona o paciente")
+app.editar_contato(); _dcr = app.kids[-1]
+check(_dcr.ent_retorno.get() == _date.today().strftime("%d/%m/%Y") and _dcr.ent_retorno.hora.get() != "", "retorno de contato: edição traz data e hora")
+_dcr.ent_retorno.delete(0, "end"); _dcr.ent_retorno.hora.delete(0, "end"); _dcr._salvar()
+check(app.db.obter_contato(cid)[8:] == (None, None) and app.lbl_contato_retorno.cget("text") == "Sem retorno marcado", "retorno de contato: limpar remove o retorno")
+app.editar_contato(); _dcr = app.kids[-1]
+_dcr.ent_retorno.insert(0, "01/01/2020"); _dcr._salvar()
+check(_dcr.lbl_erro.cget("text") != "" and app.db.obter_contato(cid)[8] is None, "retorno de contato: data passada nova é recusada")
+_dcr.destroy()
 check(app._salvar_interacao(None, "WhatsApp", "", "Confirmou a consulta") is None, "contatos: WhatsApp anotado")
 check(app._salvar_interacao(None, "Ligação", "01/12/2026 10:00", "Não atendeu") is None, "contatos: ligação anotada com data própria")
 check(app._salvar_interacao(None, "Ligação", "ontem", "x") == "Use data e hora assim: 04/12/2026 08:30.", "contatos: data inválida é recusada")
