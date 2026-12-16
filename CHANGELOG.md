@@ -4,6 +4,7 @@ Formato: versão mais recente primeiro. As versões são publicadas em **Release
 (tag `vX.Y.Z`); o programa instalado se atualiza sozinho a partir delas.
 
 ## 3.5.0 — Imagens anexadas
+* **Retornos de Contatos ativos no Resumo**: o cartão "Retornos a fazer", o contador do Novo registro e o Painel passam a somar os pacientes com retorno para hoje ou atrasado, e o Resumo do dia lista cada um ("Retornar contato hoje às 14:30") com o botão **Abrir paciente**.
 * **Contatos ativos — retorno do contato**: novo campo **Retornar em** (data, hora e atalhos Amanhã/3 dias/7 dias, os mesmos do Novo registro) no cadastro e na edição do paciente. Aparece na ficha ("Hoje às 14:30", vermelho se atrasado) e na lista (coluna Retorno, linha destacada quando é hoje ou está atrasado). No horário marcado abre o aviso **"Retornar contato"** com botão "Abrir paciente". Ao anotar uma ligação ou WhatsApp, o retorno de hoje/atrasado é considerado cumprido e some.
 * **Corrigido**: na janela de edição do paciente, ao anexar uma imagem os botões Salvar e Cancelar ficavam cortados. O formulário agora rola e o rodapé fica sempre visível (e o título "Imagens" duplicado foi removido).
 * **Urgência com um clique**: clique direito no Histórico > "Marcar / tirar urgente" ou **Ctrl + U** (vale para várias solicitações pendentes de uma vez; atendidas não mudam). O contador "Urgentes pendentes" agora tem a mesma cor vermelha no Resumo, no Painel e no Novo registro.

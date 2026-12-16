@@ -143,13 +143,14 @@ class ResumoMixin:
             text=f"{DIAS[agora.weekday()].capitalize()}, {agora.day} de "
                  f"{MESES[agora.month - 1]}. Veja o que precisa de atenção.")
         itens, n_ret, n_urg, n_ant = self.itens_do_resumo()
-        self.res_c_ret.definir(n_ret)
+        retornos_contatos = self.db.listar_retornos_contatos()
+        self.res_c_ret.definir(n_ret + len(retornos_contatos))
         self.res_c_urg.definir(n_urg)
         self.res_c_ant.definir(n_ant)
 
         for filho in self.lista_resumo.winfo_children():
             filho.destroy()
-        if not itens:
+        if not itens and not retornos_contatos:
             ctk.CTkLabel(self.lista_resumo, text="", image=icone("check_circle", T.VERDE, 44)
                          ).pack(pady=(26, 6))
             ctk.CTkLabel(self.lista_resumo, text="Nada pendente de atenção",
@@ -158,30 +159,23 @@ class ResumoMixin:
                          text="Sem retornos, urgências ou pendências antigas. Bom trabalho!",
                          font=fonte(13), text_color=T.TEXTO_SUAVE).pack()
             return
+        for c in retornos_contatos[:MAX_ITENS_RESUMO]:         # pacientes de Contatos ativos
+            situacao = situacao_retorno(c[4], STATUS_PENDENTE, agora.date())
+            quando = (f"atrasado ({formatar_lembrete(c[4])[:5]}" + (f" às {c[5]}" if c[5] else "") + ")"
+                      if situacao == "atrasado" else "hoje" + (f" às {c[5]}" if c[5] else ""))
+            self._linha_item_resumo(
+                resumir(exibir_nome(c[1]), 40),
+                f"Retornar contato {quando} • {resumir(c[2] or 'sem telefone', 22)}"
+                + (f" • {resumir(c[3], 40)}" if c[3] else ""),
+                True, lambda i=c[0]: self._abrir_contato_do_alerta(i), "Abrir paciente")
         for reg, motivos in itens[:MAX_ITENS_RESUMO]:
             rid, _data, nome, contato, descricao = reg[0], reg[1], reg[2], reg[3], reg[4]
             alerta = any(m.startswith(("Retorno", "Urgente")) for m in motivos)
-            linha = ctk.CTkFrame(self.lista_resumo, fg_color="transparent")
-            linha.pack(fill="x", pady=4)
-            ctk.CTkButton(
-                linha, text="Abrir", width=84, height=34, corner_radius=8,
-                font=fonte(13, "bold"), fg_color="transparent", text_color=T.TEAL,
-                border_width=2, border_color=T.TEAL, hover_color=T.TEAL_CLARO,
-                command=lambda i=rid: self.ver_detalhes(i),
-            ).pack(side="right", padx=(10, 0))
-            ctk.CTkFrame(linha, width=10, height=10, corner_radius=5,
-                         fg_color=T.VERMELHO if alerta else T.AMBAR
-                         ).pack(side="left", padx=(0, 12), anchor="n", pady=7)
-            textos = ctk.CTkFrame(linha, fg_color="transparent")
-            textos.pack(side="left", fill="x", expand=True)
-            alinhar_esquerda(ctk.CTkLabel(
-                textos, text=resumir(exibir_nome(nome), 40), font=fonte(14, "bold"),
-                text_color=T.TEXTO, anchor="w")).pack(anchor="w")
-            alinhar_esquerda(ctk.CTkLabel(
-                textos,
-                text=" • ".join([" / ".join(motivos), resumir(contato or "sem contato", 22),
-                                 resumir(descricao, 46)]),
-                font=fonte(12), text_color=T.TEXTO_SUAVE, anchor="w")).pack(anchor="w")
+            self._linha_item_resumo(
+                resumir(exibir_nome(nome), 40),
+                " • ".join([" / ".join(motivos), resumir(contato or "sem contato", 22),
+                            resumir(descricao, 46)]),
+                alerta, lambda i=rid: self.ver_detalhes(i), "Abrir")
         restantes = len(itens) - MAX_ITENS_RESUMO
         if restantes > 0:
             ctk.CTkLabel(
@@ -190,8 +184,30 @@ class ResumoMixin:
                 font=fonte(12), text_color=T.TEXTO_SUAVE, anchor="w",
             ).pack(anchor="w", pady=(8, 0))
 
+    def _linha_item_resumo(self, titulo, detalhe, alerta, ao_abrir, rotulo_botao) -> None:
+        """Uma linha da lista do Resumo: bolinha de cor, título, detalhe e botão de abrir."""
+        linha = ctk.CTkFrame(self.lista_resumo, fg_color="transparent")
+        linha.pack(fill="x", pady=4)
+        ctk.CTkButton(
+            linha, text=rotulo_botao, width=84 if rotulo_botao == "Abrir" else 124, height=34,
+            corner_radius=8, font=fonte(13, "bold"), fg_color="transparent", text_color=T.TEAL,
+            border_width=2, border_color=T.TEAL, hover_color=T.TEAL_CLARO, command=ao_abrir,
+        ).pack(side="right", padx=(10, 0))
+        ctk.CTkFrame(linha, width=10, height=10, corner_radius=5,
+                     fg_color=T.VERMELHO if alerta else T.AMBAR
+                     ).pack(side="left", padx=(0, 12), anchor="n", pady=7)
+        textos = ctk.CTkFrame(linha, fg_color="transparent")
+        textos.pack(side="left", fill="x", expand=True)
+        alinhar_esquerda(ctk.CTkLabel(
+            textos, text=titulo, font=fonte(14, "bold"), text_color=T.TEXTO, anchor="w")
+        ).pack(anchor="w")
+        alinhar_esquerda(ctk.CTkLabel(
+            textos, text=detalhe, font=fonte(12), text_color=T.TEXTO_SUAVE, anchor="w")
+        ).pack(anchor="w")
+
     def ha_algo_para_ver(self) -> bool:
-        return bool(self.db.contar_retornos() or self.db.contar_urgentes()
+        return bool(self.db.contar_retornos() or self.db.contar_retornos_contatos()
+                    or self.db.contar_urgentes()
                     or self.db.listar(
                         status=STATUS_PENDENTE,
                         ate=(date.today() - timedelta(days=DIAS_ANTIGO)).isoformat(),

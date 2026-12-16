@@ -168,6 +168,15 @@ class ContatosMixin:
             "SELECT id, retorno_hora, nome, telefone, observacao FROM contatos_pacientes "
             "WHERE retorno = ? AND retorno_hora IS NOT NULL ORDER BY retorno_hora, id", (dia,))
 
+    def listar_retornos_contatos(self) -> list:
+        """Contatos com retorno para hoje ou atrasado: [(id, nome, telefone, observacao, retorno,
+        retorno_hora)], do mais atrasado ao mais próximo (e por horário)."""
+        hoje = datetime.now().strftime("%Y-%m-%d")
+        return self._consultar(
+            "SELECT id, nome, telefone, observacao, retorno, retorno_hora FROM contatos_pacientes "
+            "WHERE retorno IS NOT NULL AND retorno <= ? "
+            "ORDER BY retorno, COALESCE(retorno_hora, '99:99'), id", (hoje,))
+
     def contar_retornos_contatos(self) -> int:
         """Contatos com retorno para hoje ou atrasado (a fazer)."""
         hoje = datetime.now().strftime("%Y-%m-%d")

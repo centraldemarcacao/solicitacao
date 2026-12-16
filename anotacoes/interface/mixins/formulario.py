@@ -682,7 +682,8 @@ class FormularioMixin:
         self.res_hoje.configure(text=str(self.db.contar_hoje()))
         self.res_pend.configure(text=str(contagem[STATUS_PENDENTE]))
         self.res_aten.configure(text=str(contagem[STATUS_ATENDIDA]))
-        self.res_retornos.configure(text=str(self.db.contar_retornos()))
+        self.res_retornos.configure(
+            text=str(self.db.contar_retornos() + self.db.contar_retornos_contatos()))
         self.res_urgentes.configure(text=str(self.db.contar_urgentes()))
 
         for filho in self.lista_recentes.winfo_children():
