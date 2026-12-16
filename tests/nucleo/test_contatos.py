@@ -80,6 +80,14 @@ class TestPacientes(BaseContatos):
         self.assertEqual([r[:3] for r in self.db.retornos_contatos_com_horario(hoje)], [(cid, "09:15", "Rita")])
         self.assertEqual(self.db.contar_retornos_contatos(), 2)
         self.assertEqual(self.db.listar_contatos("rita")[0][9:], (hoje, "09:15"))
+        lista = self.db.listar_retornos_contatos()
+        self.assertEqual([r[0] for r in lista], [cid, outro])           # com horário antes de sem horário
+        self.assertEqual(lista[0][1], "Rita")
+        ontem = (date.today() - timedelta(days=1)).isoformat()
+        atrasado = self.db.criar_contato("Atrasado", "", "3", "", "", "", ontem, None)
+        self.assertEqual(self.db.listar_retornos_contatos()[0][0], atrasado)   # mais atrasado primeiro
+        self.assertEqual(self.db.contar_retornos_contatos(), 3)
+        self.db.excluir_contato(atrasado)
         # registrar uma ligação cumpre o retorno de hoje
         self.db.registrar_interacao(cid, "Ligação", "falei com ela")
         self.assertEqual(self.db.obter_contato(cid)[8:], (None, None))

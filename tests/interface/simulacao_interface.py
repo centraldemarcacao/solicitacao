@@ -1792,6 +1792,19 @@ _dr = [k for k in app.kids if type(k).__name__ == "DialogoRetorno" and not k.dea
 check(_dr and _dr[-1]._title == "Retornar contato", "retorno de contato: alerta 'Retornar contato' abre no horário")
 app._checar_retornos_contatos(_dtt.now())
 check(len([k for k in app.kids if type(k).__name__ == "DialogoRetorno" and not k.dead]) == len(_dr), "retorno de contato: não repete o alerta")
+# contadores e Resumo incluem os retornos de contatos
+app.mostrar_pagina("resumo"); app.atualizar_resumo(); app.atualizar_lateral()
+_soma = app.db.contar_retornos() + app.db.contar_retornos_contatos()
+check(app.db.contar_retornos_contatos() >= 1 and int(app.res_retornos.cget("text")) == _soma, "retorno de contato: contador do Novo registro soma os contatos")
+def _textos(w):
+    out = []
+    try: out.append(str(w.cget("text")))
+    except Exception: pass
+    for f in w.winfo_children(): out += _textos(f)
+    return out
+_tx = _textos(app.lista_resumo)
+check(any(t == "Abrir paciente" for t in _tx) and any(t.startswith("Retornar contato hoje") for t in _tx), "retorno de contato: Resumo lista o paciente com 'Abrir paciente'")
+check(app.ha_algo_para_ver(), "retorno de contato: conta como algo para ver")
 app._abrir_contato_do_alerta(cid)
 check(app._contato_atual == cid, "retorno de contato: 'Abrir paciente' seleciona o paciente")
 app.editar_contato(); _dcr = app.kids[-1]

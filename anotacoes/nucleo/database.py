@@ -789,7 +789,8 @@ class Database(ContatosMixin, AnexosMixin):
         pend, aten = por_status[STATUS_PENDENTE], por_status[STATUS_ATENDIDA]
         return {
             "total": sum(por_status.values()), "pendentes": pend, "atendidas": aten,
-            "urgentes": self.contar_urgentes(), "retornos": self.contar_retornos(),
+            "urgentes": self.contar_urgentes(),
+            "retornos": self.contar_retornos() + self.contar_retornos_contatos(),
             "hoje": self.contar_hoje(), "antigas": antigas, "por_dia": por_dia,
         }
 
