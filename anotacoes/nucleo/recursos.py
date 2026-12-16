@@ -22,6 +22,7 @@ ARRASTAR_SOLTAR = "arrastar_soltar"
 MODELOS_BALOES = "modelos_baloes"
 MASCARAS_AUTOMATICAS = "mascaras_automaticas"
 ATUALIZACAO_AUTOMATICA = "atualizacao_automatica"
+AVISO_DUPLICIDADE = "aviso_duplicidade"
 
 RECURSOS = (
     Recurso(ALERTA_URGENTE, "Alerta de urgente parado",
@@ -42,6 +43,9 @@ RECURSOS = (
     Recurso(ATUALIZACAO_AUTOMATICA, "Procurar atualizações sozinho",
             "Consulta novas versões ao abrir e de tempos em tempos. Se a TI desligou isso em "
             "configuracao.json, a chave não tem efeito.", True),
+    Recurso(AVISO_DUPLICIDADE, "Avisar cadastro duplicado",
+            "Ao salvar um registro ou paciente com CPF ou telefone que já existe, avisa e deixa "
+            "abrir o cadastro anterior. A comparação é feita só neste computador.", True),
 )
 PADROES = {r.chave: r.padrao for r in RECURSOS}
 

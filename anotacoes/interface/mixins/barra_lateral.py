@@ -19,6 +19,7 @@ from anotacoes.interface.widgets import (
 
 from anotacoes.interface.constantes import (
     PAG_RESUMO,
+    PAG_AGENDA,
     PAG_NOVO,
     PAG_HIST,
     PAG_LIXO,
@@ -60,6 +61,7 @@ class BarraLateralMixin:
         self.nav = {}
         for chave, texto, nome_icone in (
             (PAG_RESUMO, "Resumo do dia", "clipboard"),
+            (PAG_AGENDA, "Agenda do dia", "calendar"),
             (PAG_NOVO, "Novo registro", "plus"),
             (PAG_HIST, "Histórico", "list"),
             (PAG_CONTATOS, "Contatos ativos", "phone"),

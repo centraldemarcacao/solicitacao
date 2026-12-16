@@ -177,6 +177,21 @@ class ContatosMixin:
             "WHERE retorno IS NOT NULL AND retorno <= ? "
             "ORDER BY retorno, COALESCE(retorno_hora, '99:99'), id", (hoje,))
 
+    def retornos_contatos_da_agenda(self, dia: str, com_atrasados: bool = False) -> list:
+        """Para a Agenda: [(id, retorno, hora, nome, telefone, observacao)] do `dia` (e, se pedido,
+        dos atrasados antes dele), por data e horário (sem horário ao fim)."""
+        return self._consultar(
+            "SELECT id, retorno, retorno_hora, nome, telefone, observacao FROM contatos_pacientes "
+            "WHERE retorno IS NOT NULL AND (retorno = ? OR (? AND retorno < ?)) "
+            "ORDER BY retorno, COALESCE(retorno_hora, '99:99'), id",
+            (dia, 1 if com_atrasados else 0, dia))
+
+    def candidatos_duplicidade_contatos(self) -> list:
+        """(id, nome, cpf, telefone) dos contatos que têm CPF ou telefone preenchido."""
+        return self._consultar(
+            "SELECT id, nome, cpf, telefone FROM contatos_pacientes "
+            "WHERE cpf <> '' OR telefone <> ''")
+
     def contar_retornos_contatos(self) -> int:
         """Contatos com retorno para hoje ou atrasado (a fazer)."""
         hoje = datetime.now().strftime("%Y-%m-%d")

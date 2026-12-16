@@ -245,6 +245,24 @@ def main() -> int:
     fluxo._reordenar(10_000)
     passo("Modelos: balões quebram e voltam conforme a largura")
 
+    # Agenda do dia: criar retornos, navegar entre os dias e voltar para hoje
+    from datetime import date as _d
+    _hoje = _d.today().isoformat()
+    _ra = app.db.inserir("Fumaça Agenda", "", "retorno", _hoje, lembrete_hora="23:55")
+    _rc = app.db.criar_contato("Fumaça Agenda Contato", "", "", "", retorno=_hoje)
+    app.mostrar_pagina("agenda")
+    processar(app)
+    assert len(app.lista_agenda.winfo_children()) >= 3, "agenda sem itens do dia"
+    app.agenda_mover(1)
+    processar(app)
+    app.agenda_mover(-1)
+    app.agenda_mover(0)
+    processar(app)
+    assert app.lbl_agenda_dia.cget("text").startswith("Hoje")
+    app.db.excluir(_ra)
+    app.db.excluir_contato(_rc)
+    passo("agenda: lista, navega pelos dias e volta para hoje")
+
     # Painel: números locais
     app.mostrar_pagina("painel")
     processar(app)

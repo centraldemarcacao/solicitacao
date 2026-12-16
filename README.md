@@ -7,6 +7,8 @@ entregue como um único `.exe` que se atualiza sozinho.
 
 ## Funcionalidades
 * **Registro rápido**: Contato, Nome, Descrição, data de retorno e prioridade *Urgente*.
+* **Agenda do dia**: retornos de solicitações e de contatos ativos por horário, com navegação entre os dias.
+* **Aviso de duplicidade**: avisa ao salvar CPF ou telefone que já existe (desligável em Configurações > Recursos).
 * **Resumo do dia**: retornos de hoje ou atrasados, urgentes e pendências antigas.
 * **Histórico**: busca sem diferenciar acentos, filtros (status, retornos, urgentes, período),
   ordenação por coluna, edição, status em lote e detalhes.

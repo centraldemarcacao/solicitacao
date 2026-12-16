@@ -638,7 +638,7 @@ class DialogoConfirmacao(ctk.CTkToplevel):
     def __init__(self, pai, titulo: str, destaque: str, mensagem: str,
                  texto_confirmar: str = "Excluir", nome_icone: str = "trash",
                  cor: str = None, cor_hover: str = None,
-                 cor_clara: str = None) -> None:
+                 cor_clara: str = None, texto_cancelar: str = "Cancelar") -> None:
         # Padrões lidos na hora (o tema pode ter mudado desde a importação)
         cor = cor or T.VERMELHO
         cor_hover = cor_hover or T.VERMELHO_HOVER
@@ -681,12 +681,13 @@ class DialogoConfirmacao(ctk.CTkToplevel):
         botoes = ctk.CTkFrame(self, fg_color="transparent")
         botoes.pack(fill="x", padx=30, pady=(8, 24))
         ctk.CTkButton(
-            botoes, text=texto_confirmar, width=130, height=42,
+            botoes, text=texto_confirmar, width=max(130, 9 * len(texto_confirmar)), height=42,
             font=fonte(14, "bold"), fg_color=cor, hover_color=cor_hover,
             text_color=T.SOBRE_COR, command=self._confirmar,
         ).pack(side="right")
         self._cancelar_btn = ctk.CTkButton(
-            botoes, text="Cancelar", width=130, height=42, font=fonte(14, "bold"),
+            botoes, text=texto_cancelar, width=max(130, 9 * len(texto_cancelar)), height=42,
+            font=fonte(14, "bold"),
             fg_color="transparent", text_color=T.TEXTO, border_width=2,
             border_color=T.BORDA_FORTE, hover_color=T.FUNDO, command=self.destroy,
         )
@@ -702,7 +703,7 @@ class DialogoConfirmacao(ctk.CTkToplevel):
     @classmethod
     def perguntar(cls, pai, titulo: str, destaque: str, mensagem: str,
                   texto_confirmar: str = "Excluir", **estilo) -> bool:
-        """`estilo` aceita nome_icone, cor, cor_hover e cor_clara."""
+        """`estilo` aceita nome_icone, cor, cor_hover, cor_clara e texto_cancelar."""
         dialogo = cls(pai, titulo, destaque, mensagem, texto_confirmar, **estilo)
         pai.wait_window(dialogo)
         return dialogo.resultado

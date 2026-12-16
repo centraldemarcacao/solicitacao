@@ -91,6 +91,14 @@ def _clipboard(d, c):
     _linha(d, [(22, 42), (35, 42)], c, 4.5)
 
 
+def _calendar(d, c):
+    d.rounded_rectangle(_caixa(8, 13, 56, 56), radius=_s(7), outline=c, width=_s(5))
+    _linha(d, [(8, 26), (56, 26)], c, 5)
+    _linha(d, [(21, 6), (21, 18)], c, 5)
+    _linha(d, [(43, 6), (43, 18)], c, 5)
+    d.rounded_rectangle(_caixa(18, 35, 28, 45), radius=_s(2), fill=c)
+
+
 def _phone(d, c):
     d.rounded_rectangle(_caixa(17, 6, 47, 58), radius=_s(7), outline=c, width=_s(5))
     _linha(d, [(27, 48), (37, 48)], c, 4.5)
@@ -246,6 +254,7 @@ _DESENHOS = {
     "image": _image,
     "crop": _crop,
     "check_circle": _check_circle,
+    "calendar": _calendar,
 }
 
 

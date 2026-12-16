@@ -744,6 +744,23 @@ class Database(ContatosMixin, AnexosMixin):
             (STATUS_PENDENTE, dia),
         )
 
+    def retornos_da_agenda(self, dia: str, com_atrasados: bool = False) -> list:
+        """Para a Agenda: pendentes [(id, lembrete, hora, nome, contato, descricao)] com retorno
+        no `dia` (e, se pedido, atrasados antes dele), por data e horário (sem horário ao fim)."""
+        dia = validar_lembrete(dia)
+        return self._consultar(
+            "SELECT id, lembrete, lembrete_hora, nome_paciente, contato, descricao FROM solicitacoes "
+            "WHERE excluido_em IS NULL AND status = ? AND lembrete IS NOT NULL "
+            "AND (lembrete = ? OR (? AND lembrete < ?)) "
+            "ORDER BY lembrete, COALESCE(lembrete_hora, '99:99'), id",
+            (STATUS_PENDENTE, dia, 1 if com_atrasados else 0, dia))
+
+    def candidatos_duplicidade_solicitacoes(self) -> list:
+        """(id, nome, contato, cpf, status) das solicitações vivas com contato ou CPF."""
+        return self._consultar(
+            "SELECT id, nome_paciente, contato, cpf, status FROM solicitacoes "
+            "WHERE excluido_em IS NULL AND (cpf IS NOT NULL OR contato <> '')")
+
     def contar_urgentes(self) -> int:
         """Pendentes marcados como urgentes."""
         return int(self._consultar(

@@ -3,6 +3,7 @@
 from anotacoes.nucleo.database import STATUS_ATENDIDA, STATUS_PENDENTE
 
 PAG_RESUMO = "resumo"
+PAG_AGENDA = "agenda"
 PAG_NOVO = "novo"
 PAG_HIST = "historico"
 PAG_LIXO = "lixeira"
