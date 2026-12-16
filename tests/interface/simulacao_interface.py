@@ -755,7 +755,7 @@ check(tab(app.ent_retorno) == "break" and app.ent_contato.focused, "Tab: Retorna
 app.txt_desc.focused = False; tab(app.ent_retorno, "<Shift-Tab>")
 check(app.txt_desc.focused, "Shift+Tab: Retornar em -> Descrição")
 faixas = [it._faixa for it in app.nav.values()]
-check(all(f._cfg.get("height") == 1 for f in faixas) and list(app.nav) == ["resumo", "novo", "historico", "contatos", "lixeira", "painel"], "menu: Resumo, Novo, Histórico, Contatos ativos, Lixeira e Painel (o último); Backup fica em Configurações")
+check(all(f._cfg.get("height") == 1 for f in faixas) and list(app.nav) == ["resumo", "agenda", "novo", "historico", "contatos", "lixeira", "painel"], "menu: Resumo, Agenda, Novo, Histórico, Contatos ativos, Lixeira e Painel (o último); Backup fica em Configurações")
 
 
 def trocar_tema():
@@ -1802,6 +1802,44 @@ def _textos(w):
     except Exception: pass
     for f in w.winfo_children(): out += _textos(f)
     return out
+
+# --- Agenda do dia e duplicidade ---------------------------------------------------------
+_hoje_iso = _date.today().isoformat()
+_ag1 = app.db.inserir("Agenda Tarde", "", "retorno da agenda", _hoje_iso, lembrete_hora="23:50")
+_ag2 = app.db.inserir("Agenda Sem Hora", "", "sem horario", _hoje_iso)
+_agc = app.db.criar_contato("Agenda Contato", "", "", "ligar", retorno=_hoje_iso, retorno_hora="23:40")
+app.mostrar_pagina("agenda")
+check(app.paginas["agenda"].mapped and "agenda" in app.nav, "agenda: página abre e tem item no menu")
+_tx = _textos(app.lista_agenda)
+check(any(t.startswith("Agenda Tarde") for t in _tx) and any(t.startswith("Agenda Contato") for t in _tx), "agenda: lista solicitação e contato do dia")
+check(any(t.startswith("Com horário") for t in _tx) and any(t.startswith("Sem horário") for t in _tx), "agenda: separa com horário e sem horário")
+check(app.lbl_agenda_dia.cget("text").startswith("Hoje"), "agenda: título começa com 'Hoje'")
+app.agenda_mover(1)
+check(app.lbl_agenda_dia.cget("text").startswith("Amanhã") and not any(t.startswith("Agenda Tarde") for t in _textos(app.lista_agenda)), "agenda: ▶ vai para amanhã (sem os retornos de hoje)")
+check(any("Nada agendado" in t for t in _textos(app.lista_agenda)), "agenda: dia vazio mostra mensagem")
+app.agenda_mover(0)
+check(app.lbl_agenda_dia.cget("text").startswith("Hoje"), "agenda: 'Hoje' volta ao dia atual")
+app.db.excluir(_ag1); app.db.excluir(_ag2); app.db.excluir_contato(_agc)
+
+_d1 = app.db.inserir("Dup Original", "(85) 97777-1234", "x", cpf="52998224725")
+RESP["v"] = False
+check(app.confirmar_duplicidade("529.982.247-25", "") is False, "duplicidade: mesmo CPF avisa e 'Ver o anterior' não salva")
+check(app.confirmar_duplicidade("", "85977771234") is False, "duplicidade: mesmo telefone avisa")
+RESP["v"] = True
+check(app.confirmar_duplicidade("52998224725", "") is True, "duplicidade: 'Salvar mesmo assim' libera")
+RESP["v"] = False
+check(app.confirmar_duplicidade("", "(85) 90000-1111") is True, "duplicidade: telefone novo não pergunta")
+app.prefs.definir_recurso("aviso_duplicidade", False)
+check(app.confirmar_duplicidade("52998224725", "") is True, "duplicidade: recurso desligado não pergunta")
+app.prefs.definir_recurso("aviso_duplicidade", True)
+RESP["v"] = False
+check(app._salvar_contato(None, "Dup Contato", "", "(85) 97777-1234", "") is not None and not [c for c in app.db.listar_contatos() if c[1] == "Dup Contato"], "duplicidade: novo paciente com telefone repetido não grava ao voltar")
+RESP["v"] = True
+check(app._salvar_contato(None, "Dup Contato", "", "(85) 97777-1234", "") is None, "duplicidade: novo paciente grava ao 'Salvar mesmo assim'")
+for _c in app.db.listar_contatos():
+    if _c[1] == "Dup Contato":
+        app.db.excluir_contato(_c[0])
+app.db.excluir(_d1)
 _tx = _textos(app.lista_resumo)
 check(any(t == "Abrir paciente" for t in _tx) and any(t.startswith("Retornar contato hoje") for t in _tx), "retorno de contato: Resumo lista o paciente com 'Abrir paciente'")
 check(app.ha_algo_para_ver(), "retorno de contato: conta como algo para ver")

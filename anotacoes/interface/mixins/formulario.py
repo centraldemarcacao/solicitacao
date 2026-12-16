@@ -599,6 +599,8 @@ class FormularioMixin:
             self.toast.mostrar("Corrija os campos destacados.", "erro")
             return
 
+        if not self.confirmar_duplicidade(cpf or "", contato):
+            return
         try:
             novo_id = self.db.inserir(
                 nome, contato, descricao, lembrete, self._prioridade_do_formulario(),

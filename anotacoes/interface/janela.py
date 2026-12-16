@@ -18,7 +18,7 @@ import logging
 import os
 import re
 import tkinter as tk
-from datetime import datetime
+from datetime import date, datetime
 from tkinter import messagebox
 
 import customtkinter as ctk
@@ -38,6 +38,7 @@ from anotacoes.interface.mixins.contatos import ContatosMixin as ContatosAtivosM
 from anotacoes.interface.mixins.pausas import PausasMixin
 from anotacoes.interface.mixins.primeiro_uso import PrimeiroUsoMixin
 from anotacoes.interface.mixins.resumo import ResumoMixin
+from anotacoes.interface.mixins.agenda import AgendaMixin
 from anotacoes.interface.mixins.barra_lateral import BarraLateralMixin
 from anotacoes.interface.mixins.historico import HistoricoMixin
 from anotacoes.interface.mixins.formulario import FormularioMixin
@@ -61,6 +62,7 @@ from anotacoes.nucleo.util import (
 
 from anotacoes.interface.constantes import (  # noqa: F401  (reexportados para quem importa de janela)
     PAG_RESUMO,
+    PAG_AGENDA,
     PAG_NOVO,
     PAG_HIST,
     PAG_LIXO,
@@ -91,7 +93,7 @@ log = logging.getLogger(__name__)
 
 class App(FormularioMixin, HistoricoMixin, BarraLateralMixin, ResumoMixin, AtalhosMixin,
           ExportacaoMixin, AtualizacaoMixin, PainelMixin, IdentidadeMixin, PaginasExtrasMixin, PausasMixin, BloqueioMixin,
-          ConfiguracoesMixin, ModelosMixin, PrimeiroUsoMixin, ContatosAtivosMixin, ctk.CTk):
+          ConfiguracoesMixin, ModelosMixin, PrimeiroUsoMixin, ContatosAtivosMixin, AgendaMixin, ctk.CTk):
     def __init__(self, minimizado: bool = False) -> None:
         ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("blue")
@@ -469,6 +471,7 @@ class App(FormularioMixin, HistoricoMixin, BarraLateralMixin, ResumoMixin, Atalh
 
         self.paginas = {
             PAG_RESUMO: self._criar_pagina_resumo(self.area),
+            PAG_AGENDA: self._criar_pagina_agenda(self.area),
             PAG_NOVO: self._criar_pagina_novo(self.area),
             PAG_HIST: self._criar_pagina_historico(self.area),
             PAG_CONTATOS: self._criar_pagina_contatos(self.area),
@@ -494,6 +497,9 @@ class App(FormularioMixin, HistoricoMixin, BarraLateralMixin, ResumoMixin, Atalh
             self._garantir_altura_do_formulario()
         if chave == PAG_RESUMO:
             self.atualizar_resumo()
+        elif chave == PAG_AGENDA:
+            self._agenda_dia = date.today()
+            self.atualizar_agenda()
         elif chave == PAG_HIST:
             self.atualizar_historico()
         elif chave == PAG_CONTATOS:

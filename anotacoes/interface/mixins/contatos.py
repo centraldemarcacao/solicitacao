@@ -321,6 +321,16 @@ class ContatosMixin:
                         convenio="", tipo_consulta="", retorno=None, retorno_hora=None):
         """Grava (novo ou edição). Devolve None se deu certo, ou a mensagem de erro.
         `anexos`: painel de imagens do diálogo (gravadas junto, só se o paciente foi salvo)."""
+        if contato_id is None:     # só em cadastro novo (editar não reavisa)
+            try:
+                _n, cpf_ok, tel_ok, *_r = nc.validar_contato(nome, cpf, telefone, observacao,
+                                                          convenio, tipo_consulta)
+            except ValueError:
+                cpf_ok = tel_ok = ""   # o erro de validação aparece logo abaixo
+            if (cpf_ok or tel_ok) and not self.confirmar_duplicidade(
+                    cpf_ok, tel_ok, pai=self.focus_get() and self.focus_get().winfo_toplevel(),
+                    abrir_anterior=False):
+                return "Cadastro não salvo: já existe um com o mesmo CPF ou telefone."
         try:
             if contato_id is None:
                 novo = self.db.criar_contato(nome, cpf, telefone, observacao, convenio,
